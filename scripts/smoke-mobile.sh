@@ -41,12 +41,32 @@ check_ui() {
   adb shell wm user-rotation lock "$rotation"
   adb shell am start -W -n "$MOBTUBE_PACKAGE/$MOBTUBE_LAUNCHER" | tee "$evidence/$name-start.txt"
   grep -Fq 'Status: ok' "$evidence/$name-start.txt"
-  sleep 3
-  adb shell dumpsys activity activities > "$evidence/$name-activity.txt"
-  grep -E "(topResumedActivity|mResumedActivity).*com\.selfbot2004\.mobtube.*MobileActivity" "$evidence/$name-activity.txt"
+  wait_resumed MobileActivity "$evidence/$name-activity.txt"
+  local stable=false attempt
+  for attempt in {1..12}; do
+    # The emulator launcher can defer the display rotation until the app resumes.
+    adb shell wm user-rotation lock "$rotation"
+    adb exec-out screencap -p > "$evidence/$name.png"
+    if python3 -c '
+import struct, sys
+with open(sys.argv[1], "rb") as stream:
+    png = stream.read(24)
+if len(png) != 24 or png[:8] != b"\x89PNG\r\n\x1a\n": sys.exit(1)
+width, height = struct.unpack(">II", png[16:24])
+sys.exit(0 if (width < height) == (sys.argv[2] == "0") else 1)
+' "$evidence/$name.png" "$rotation"; then
+      stable=true
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$stable" != true ]]; then
+    adb shell dumpsys window displays > "$evidence/$name-display.txt"
+    echo "::error::Display did not settle at rotation $rotation for $name" >&2
+    return 1
+  fi
   adb shell uiautomator dump "/sdcard/$name.xml"
   adb pull "/sdcard/$name.xml" "$evidence/$name.xml"
-  adb exec-out screencap -p > "$evidence/$name.png"
   python3 -c '
 import struct, sys, xml.etree.ElementTree as ET
 name, directory, package = sys.argv[1:]
