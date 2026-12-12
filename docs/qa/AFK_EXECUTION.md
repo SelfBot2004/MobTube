@@ -15,7 +15,9 @@
 
 ## Two active tasks
 
-Split the six specific assignments across two tasks: **Working build**: (1) playback and control testing; (2) regression and bug reproduction; (3) engine/build integration and fixes. **Shared UI**: (4) dedicated UI/accessibility and both device layouts; (5) search/feed/Saved/Recent behaviour; (6) performance and efficiency (startup, list work, thumbnail memory and network requests). Switch within these two outcomes as needed. Keep one owner per file, pair on blockers, and don't start a third priority.
+**Latest staffing:** five contributors on MobTube and one on the [iMac build-host project](https://github.com/SelfBot2004/imac-stuff). MobTube work stays split across the two outcomes below. Use 3 for the reliability gate (player, build/engine, regression) and 2 for the shared UI (dedicated layout/accessibility and search/library), with efficiency checks built into both. The iMac is not a dependency.
+
+Spread these responsibilities across the five MobTube contributors, combining related work where necessary: **Working build**: (1) playback and control testing; (2) regression and bug reproduction; (3) engine/build integration and fixes. **Shared UI**: (4) dedicated UI/accessibility and both device layouts; (5) search/feed/Saved/Recent behaviour; (6) performance and efficiency (startup, list work, thumbnail memory and network requests). Switch within these two outcomes as needed. Keep one owner per file, pair on blockers, and don't start a third priority.
 
 ## Transfer rules
 
