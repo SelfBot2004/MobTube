@@ -65,8 +65,38 @@ sys.exit(0 if (width < height) == (sys.argv[2] == "0") else 1)
     echo "::error::Display did not settle at rotation $rotation for $name" >&2
     return 1
   fi
-  adb shell uiautomator dump "/sdcard/$name.xml"
-  adb pull "/sdcard/$name.xml" "$evidence/$name.xml"
+  local recovered=false
+  for attempt in 1 2; do
+    adb shell uiautomator dump "/sdcard/$name.xml"
+    adb pull "/sdcard/$name.xml" "$evidence/$name.xml"
+    if [[ "$recovered" == true ]]; then break; fi
+    local launcher_close
+    launcher_close=$(python3 - "$evidence/$name.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+nodes = list(ET.parse(sys.argv[1]).iter("node"))
+if any(n.get("package") == "android" and n.get("text") == "Pixel Launcher isn't responding" for n in nodes):
+    for n in nodes:
+        if n.get("package") != "android" or n.get("text") != "Close app" or n.get("clickable") != "true":
+            continue
+        bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+        if bounds:
+            l, t, r, b = map(int, bounds.groups())
+            if l < r and t < b:
+                print((l+r)//2, (t+b)//2)
+                break
+PY
+)
+    if [[ ! "$launcher_close" =~ ^[0-9]+\ [0-9]+$ ]]; then break; fi
+    cp "$evidence/$name.xml" "$evidence/$name-launcher-anr.xml"
+    echo 'Emulator Pixel Launcher ANR intercepted; retrying MobTube once.'
+    read -r x y <<< "$launcher_close"
+    adb shell input tap "$x" "$y"
+    adb shell am start -W -n "$MOBTUBE_PACKAGE/$MOBTUBE_LAUNCHER" | tee "$evidence/$name-retry.txt"
+    grep -Fq 'Status: ok' "$evidence/$name-retry.txt"
+    wait_resumed MobileActivity "$evidence/$name-activity.txt"
+    adb exec-out screencap -p > "$evidence/$name.png"
+    recovered=true
+  done
   python3 -c '
 import struct, sys, xml.etree.ElementTree as ET
 name, directory, package = sys.argv[1:]
