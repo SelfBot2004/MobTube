@@ -1,0 +1,32 @@
+"""Apply the MobTube-only flavor to a fresh pinned SmartTube checkout."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+UPSTREAM = "0fa4c75120950ba951684ee9ba6b02895e449f4e"
+target = Path(sys.argv[1]).resolve()
+actual = subprocess.check_output(["git", "-C", str(target), "rev-parse", "HEAD"], text=True).strip()
+if actual != UPSTREAM:
+    raise SystemExit(f"Wrong upstream commit: {actual}")
+app = target / "smarttubetv"
+gradle = app / "build.gradle"
+src = gradle.read_text()
+marker = "    productFlavors {"
+if "        stmobile {" not in src:
+    assert src.count(marker) == 1, "Unexpected upstream flavor layout"
+    src = src.replace(marker, marker + """
+        stmobile {
+            applicationId "com.selfbot2004.mobtube"
+            minSdkVersion 26
+            targetSdkVersion project.properties.compileSdkVersion
+            versionCode 1
+            versionName "0.1.0"
+            ndk {
+                abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'
+            }
+        }""")
+    src = src.replace('def project = "SmartTube"', 'def project = variant.flavorName == "stmobile" ? "MobTube" : "SmartTube"')
+    gradle.write_text(src)
+shutil.copytree(ROOT / "mobtube" / "overlay", app, dirs_exist_ok=True)

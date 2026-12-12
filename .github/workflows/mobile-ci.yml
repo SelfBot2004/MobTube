@@ -1,0 +1,245 @@
+name: MobTube mobile QA
+
+on:
+  push:
+    paths:
+      - ".github/workflows/mobile-ci.yml"
+      - "mobtube/**"
+      - "scripts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobtube-mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UPSTREAM_SHA: 0fa4c75120950ba951684ee9ba6b02895e449f4e
+  MOBTUBE_PACKAGE: com.selfbot2004.mobtube
+  MOBTUBE_LAUNCHER: com.liskovsoft.smartyoutubetv2.tv.mobile.MobileActivity
+
+jobs:
+  mobile:
+    name: Build ARM64 APK and smoke-test phone UI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out MobTube
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Check out pinned SmartTube and its submodules
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          repository: yuliskov/SmartTube
+          ref: ${{ env.UPSTREAM_SHA }}
+          submodules: recursive
+          persist-credentials: false
+          path: upstream
+
+      - name: Verify pin and apply the phone overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git -C upstream rev-parse HEAD)" == "$UPSTREAM_SHA" ]]
+          git -C upstream submodule status --recursive | tee /tmp/mobtube-submodules
+          if grep -Eq '^[+U-]' /tmp/mobtube-submodules; then exit 1; fi
+          python3 scripts/apply-mobtube.py upstream
+
+      - name: Set up Java 17
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            upstream/**/build.gradle
+            upstream/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Build MobTube debug APK
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon :smarttubetv:assembleStmobileDebug
+
+      - name: Check APK package, launcher, signature and ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(upstream/smarttubetv/build/outputs/apk/stmobile/debug/*.apk)
+          files=("$ANDROID_HOME"/build-tools/*/aapt)
+          aapt="$(printf '%s\n' "${files[@]}" | sort -V | tail -n 1)"
+          [[ -x "$aapt" ]]
+          mkdir -p .mobile-qa/install .mobile-qa/evidence
+          for apk in "${apks[@]}"; do
+            badging="$("$aapt" dump badging "$apk")"
+            grep -Fq "package: name='$MOBTUBE_PACKAGE'" <<< "$badging"
+            grep -Fq "launchable-activity: name='$MOBTUBE_LAUNCHER'" <<< "$badging"
+            if grep -Eq "^uses-feature: name='android.software.leanback'" <<< "$badging"; then
+              echo "::error::The phone APK unexpectedly requires Android TV."
+              exit 1
+            fi
+            "${aapt%/*}/apksigner" verify "$apk"
+            name="$(basename "$apk")"
+            case "$name" in
+              *_arm64-v8a.apk|*-arm64-v8a.apk) cp "$apk" .mobile-qa/install/MobTube-arm64-debug.apk ;;
+              *_x86.apk|*-x86.apk) cp "$apk" .mobile-qa/MobTube-x86.apk ;;
+              *_x86_64.apk|*-x86_64.apk) cp "$apk" .mobile-qa/MobTube-x86_64.apk ;;
+              *_universal.apk|*-universal.apk)
+                cp "$apk" .mobile-qa/MobTube-universal.apk
+                if [[ ! -e .mobile-qa/install/MobTube-arm64-debug.apk ]] &&
+                    grep -Eq "^native-code:.*'arm64-v8a'" <<< "$badging"; then
+                  cp "$apk" .mobile-qa/install/MobTube-arm64-debug.apk
+                fi
+              ;;
+            esac
+          done
+          grep -Eq "^native-code:.*'arm64-v8a'" < <("$aapt" dump badging .mobile-qa/install/MobTube-arm64-debug.apk)
+          (
+            cd .mobile-qa/install
+            sha256sum MobTube-arm64-debug.apk > SHA256SUMS
+          )
+          {
+            echo "### APK structure: passed"
+            echo "Distinct phone application ID, launcher, ARM64 ABI and APK signature verified."
+            echo "This checkpoint is not emulator or physical-device QA."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enable KVM for the phone emulator
+        shell: bash
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          df -h "$RUNNER_TEMP"
+
+      - name: Test phone launch, three-button navigation and both orientations
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          cores: 2
+          ram-size: 2048M
+          disk-size: 3G
+          emulator-boot-timeout: 360
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            evidence=.mobile-qa/evidence
+            trap 'adb logcat -d -b crash > "$evidence/crash.txt" || true' EXIT
+
+            adb shell getprop ro.product.cpu.abilist | tee "$evidence/abilist.txt"
+            apks=()
+            for candidate in .mobile-qa/MobTube-x86_64.apk .mobile-qa/MobTube-x86.apk .mobile-qa/MobTube-universal.apk; do
+              [[ ! -f "$candidate" ]] || apks+=("$candidate")
+            done
+            installed=false
+            for candidate in "${apks[@]}"; do
+              if adb install "$candidate"; then installed=true; break; fi
+            done
+            [[ "$installed" == true ]]
+
+            adb shell wm size 1080x2340
+            adb shell wm density 480
+            adb shell cmd overlay enable-exclusive --user 0 --category com.android.internal.systemui.navbar.threebutton
+            adb shell cmd overlay enable-exclusive --user 0 --category com.android.internal.display.cutout.emulation.tall
+            adb shell cmd overlay list --user 0 | tee "$evidence/overlays.txt"
+            grep -Fq '[x] com.android.internal.systemui.navbar.threebutton' "$evidence/overlays.txt"
+            grep -Fq '[x] com.android.internal.display.cutout.emulation.tall' "$evidence/overlays.txt"
+            adb logcat -c
+
+            check_ui() {
+              local name="$1" rotation="$2"
+              adb shell wm user-rotation lock "$rotation"
+              adb shell am start -W -n "$MOBTUBE_PACKAGE/$MOBTUBE_LAUNCHER" | tee "$evidence/$name-start.txt"
+              grep -Fq 'Status: ok' "$evidence/$name-start.txt"
+              sleep 3
+              adb shell dumpsys activity activities > "$evidence/$name-activity.txt"
+              grep -E "(topResumedActivity|mResumedActivity).*com\.selfbot2004\.mobtube.*MobileActivity" "$evidence/$name-activity.txt"
+              adb shell uiautomator dump "/sdcard/$name.xml"
+              adb pull "/sdcard/$name.xml" "$evidence/$name.xml"
+              adb exec-out screencap -p > "$evidence/$name.png"
+              python3 -c '
+            import struct, sys, xml.etree.ElementTree as ET
+            name, directory, package = sys.argv[1:]
+            with open(f"{directory}/{name}.png", "rb") as stream:
+                header = stream.read(24)
+            assert header[:8] == b"\x89PNG\r\n\x1a\n", "Invalid screenshot"
+            width, height = struct.unpack(">II", header[16:24])
+            assert (width < height) == (name == "portrait"), f"Wrong orientation: {width}×{height}"
+            tree = ET.parse(f"{directory}/{name}.xml")
+            assert any(x.get("package") == package and x.get("clickable") == "true"
+                       for x in tree.iter("node")), "No MobTube interactive UI"
+            ' "$name" "$evidence" "$MOBTUBE_PACKAGE"
+            }
+
+            check_ui portrait 0
+            check_ui landscape 1
+            adb shell input keyevent KEYCODE_HOME
+            check_ui portrait 0
+
+            # Tap a real control from its accessibility bounds rather than fixed pixels.
+            python3 -c '
+            import re, subprocess, sys, xml.etree.ElementTree as ET
+            root = ET.parse(sys.argv[1])
+            nodes = list(root.iter("node"))
+            assert any(n.get("text") == "MobTube" for n in nodes), "Missing app header"
+            assert any(n.get("content-desc") == "Search videos" for n in nodes), "Missing search field"
+            assert any(n.get("content-desc") == "Submit search" for n in nodes), "Missing search button"
+            saved = next(n for n in nodes if n.get("text") == "Saved")
+            l, t, r, b = map(int, re.findall(r"\d+", saved.get("bounds")))
+            assert 0 <= l < r <= 1080 and 0 <= t < b < 2340, "Saved control outside screen"
+            subprocess.run(["adb", "shell", "input", "tap", str((l+r)//2), str((t+b)//2)], check=True)
+            ' "$evidence/portrait.xml"
+            adb shell uiautomator dump /sdcard/saved.xml
+            adb pull /sdcard/saved.xml "$evidence/saved.xml"
+            grep -Fq 'Nothing saved yet' "$evidence/saved.xml"
+            adb shell input keyevent KEYCODE_BACK
+
+            # Use the shared-link entry point to test player routing and the Back transition.
+            # Foreground playback activity does not mean an actual video frame was produced.
+            adb shell am start -W -n "$MOBTUBE_PACKAGE/$MOBTUBE_LAUNCHER" \
+                -a android.intent.action.SEND -t text/plain \
+                --es android.intent.extra.TEXT 'https://youtu.be/aqz-KE-bpKQ'
+            adb shell dumpsys activity activities > "$evidence/player-activity.txt"
+            grep -E "(topResumedActivity|mResumedActivity).*com\.selfbot2004\.mobtube.*PlaybackActivity" "$evidence/player-activity.txt"
+            adb shell input keyevent KEYCODE_BACK
+            sleep 2
+            adb shell dumpsys activity activities > "$evidence/player-back.txt"
+            grep -E "(topResumedActivity|mResumedActivity).*com\.selfbot2004\.mobtube.*MobileActivity" "$evidence/player-back.txt"
+            adb logcat -d -b crash > "$evidence/crash.txt"
+            if grep -F "Process: $MOBTUBE_PACKAGE" "$evidence/crash.txt"; then exit 1; fi
+            {
+              echo "### Phone emulator smoke: passed"
+              echo "Installed, launched and displayed interactive UI in both orientations with 3-button and cutout overlays."
+              echo "Tapped Saved, opened the player through a shared link and navigated back."
+              echo "Live search results, rendered video frames, ad delivery and a physical Samsung handset were not verified here."
+            } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload phone smoke logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: MobTube-emulator-evidence
+          path: .mobile-qa/evidence/*
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload emulator-smoked ARM64 debug APK
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: MobTube-arm64-debug-emulator-smoked
+          path: .mobile-qa/install/*
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7

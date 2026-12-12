@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name" translatable="false">MobTube</string>
+    <string name="browse_title" translatable="false">MobTube</string>
+    <style name="MobTubeTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#FF746E</item>
+        <item name="android:windowBackground">#101119</item>
+        <item name="android:statusBarColor">#101119</item>
+        <item name="android:navigationBarColor">#101119</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
