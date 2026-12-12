@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 set -uo pipefail
-bash scripts/smoke-mobile.sh || exit $?
+bash scripts/smoke-mobile.sh
+smoke=$?
+if ! adb shell pm path com.selfbot2004.mobtube | grep -q '^package:'; then
+  echo 'QA: MobTube not installed; independent tests not run.'
+  exit 1
+fi
+adb shell wm user-rotation lock 0
+adb shell am force-stop com.selfbot2004.mobtube
 MOBTUBE_NETWORK_QA=offline bash scripts/network-gates.sh
 offline=$?
 MOBTUBE_NETWORK_QA=search bash scripts/network-gates.sh
 search=$?
 bash scripts/require-live-frame.sh
 frame=$?
-printf 'QA exit status: offline=%s search=%s live_frame=%s\n' "$offline" "$search" "$frame"
-test "$offline" -eq 0 && test "$search" -eq 0 && test "$frame" -eq 0
+printf 'QA exit status: smoke=%s offline=%s search=%s live_frame=%s\n' "$smoke" "$offline" "$search" "$frame"
+test "$smoke" -eq 0 && test "$offline" -eq 0 && test "$search" -eq 0 && test "$frame" -eq 0
