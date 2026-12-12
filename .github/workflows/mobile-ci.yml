@@ -76,8 +76,9 @@ jobs:
           set -euo pipefail
           dest=smarttubetv/src/androidTestStmobile/assets
           mkdir -p "$dest"
-          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=160x90:rate=15 \
-            -t 8 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -an "$dest/mobtube_offline_avc.mp4"
+          fixture=../mobtube/qa-fixtures/mobtube_offline_avc.mp4
+          printf '%s  %s\n' '21e9429cfa52ce34f8bf121aa6151bbdb2bd4f8e5ccd42a46c92aa9be8301e69' "$fixture" | sha256sum --check --strict
+          cp -- "$fixture" "$dest/mobtube_offline_avc.mp4"
           ./gradlew --no-daemon :smarttubetv:assembleStmobileDebugAndroidTest
 
       - name: Check APK package, launcher, signature and ABI
