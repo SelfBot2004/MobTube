@@ -94,7 +94,11 @@ try:
     tap("Saved")
     wait_for(lambda: seen("Nothing saved yet") or seen("Long-press a video to save or remove it."), "Saved is accessible offline")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    wait_for(lambda: seen("For you"), "Back restores Home while offline")
+    # Home can switch to Trending while offline; require the screen heading,
+    # not the persistent clickable Home tab or a vanished older caption.
+    wait_for(lambda: any(n.get("package") == PKG and n.get("clickable") == "false"
+                         and n.get("text") in ("Home", "Trending") for n in dump()),
+             "Back restores Home or its Trending fallback while offline")
     search(f"MobTubeCancelledProbe{int(time.time())}")
     tap("Saved")
     stay_saved()

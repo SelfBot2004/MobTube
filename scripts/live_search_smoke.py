@@ -90,7 +90,14 @@ def main():
         assert "Status: ok" in adb("shell", "am", "start", "-W", "-n", COMP)
         tap(poll(lambda n: node_by_desc(n, "Search videos")))
         adb("shell", "input", "text", TITLE.replace(" ", "%s"))
-        tap(poll(lambda n: node_by_desc(n, "Submit search"), seconds=15))
+        submit = poll(lambda n: node_by_desc(n, "Submit search"), seconds=10)
+        if submit is not None:
+            tap(submit)
+        else:
+            # A fullscreen IME can hide the real Search button. Use the actual
+            # hardware/IME Enter path handled by MobileActivity, not a deep link.
+            adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+            print("Submit button hidden; sent Enter to the active search input.", flush=True)
         def outcome(nodes):
             # Require the submitted-search screen, not a similarly named Home card.
             if not any(n.get("package") == PKG and n.get("text") == "Search results" for n in nodes):
