@@ -22,3 +22,5 @@ Do not call player entry a successful playback. Keep the first stable APK separa
 [AFK execution plan and QA gates](docs/qa/AFK_EXECUTION.md) · [Baseline build and emulator run](https://github.com/SelfBot2004/MobTube/actions/runs/48989712024)
 
 **16:00 UK:** queued candidate `02b805b` with redacted transport, format and decoder diagnostics. The first-frame requirement is unchanged. [Candidate evidence run](https://github.com/SelfBot2004/MobTube/actions/runs/48991983216).
+
+**16:30 UK:** candidate `0ef0f53` built again, but live video did not render. Test gate withheld the APK. [Latest emulator run](https://github.com/SelfBot2004/MobTube/actions/runs/48997008481).
