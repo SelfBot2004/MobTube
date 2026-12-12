@@ -30,6 +30,17 @@ if "        stmobile {" not in src:
         }""")
     src = src.replace('def project = "SmartTube"', 'def project = variant.flavorName == "stmobile" ? "MobTube" : "SmartTube"')
     gradle.write_text(src)
+# Resolve a modern AndroidX stack only in the MobTube instrumentation APK.
+# Android 12+ requires explicit exports on AndroidX Test's internal activities.
+test_core = "    androidTestStmobileImplementation 'androidx.test:core:1.5.0'"
+if test_core not in src:
+    anchor = "    androidTestImplementation 'androidx.test.ext:junit:' + testXSupportVersion"
+    if src.count(anchor) != 1:
+        raise SystemExit("Unexpected upstream test dependencies")
+    src = src.replace(anchor, anchor + "\n" + test_core + """
+    androidTestStmobileImplementation 'androidx.test:runner:1.5.2'
+    androidTestStmobileImplementation 'androidx.test.ext:junit:1.1.5'""", 1)
+    gradle.write_text(src)
 shutil.copytree(ROOT / "mobtube" / "overlay", app, dirs_exist_ok=True)
 
 # The Activity hook checks this exact APK and its log pipeline independently of Exo.

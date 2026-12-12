@@ -69,6 +69,7 @@ jobs:
           ./gradlew --no-daemon :smarttubetv:assembleStmobileDebug
 
       - name: Build local renderer diagnostic
+        id: renderer_diagnostic
         working-directory: upstream
         shell: bash
         continue-on-error: true
@@ -80,6 +81,15 @@ jobs:
           printf '%s  %s\n' '21e9429cfa52ce34f8bf121aa6151bbdb2bd4f8e5ccd42a46c92aa9be8301e69' "$fixture" | sha256sum --check --strict
           cp -- "$fixture" "$dest/mobtube_offline_avc.mp4"
           ./gradlew --no-daemon :smarttubetv:assembleStmobileDebugAndroidTest
+
+      - name: Record an unavailable local renderer diagnostic
+        if: ${{ steps.renderer_diagnostic.outcome == 'failure' }}
+        shell: bash
+        run: |
+          mkdir -p .mobile-qa/evidence
+          echo 'LOCAL_AVC_NOT_RUN: instrumentation APK build failed' | tee .mobile-qa/evidence/offline-renderer.txt
+          echo '::warning::Local renderer diagnostic not run: instrumentation APK build failed. Live QA remains separate.'
+          echo '### Local renderer diagnostic: not run (instrumentation APK build failed)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check APK package, launcher, signature and ABI
         shell: bash
@@ -135,6 +145,8 @@ jobs:
           df -h "$RUNNER_TEMP"
 
       - name: Test phone launch, three-button navigation and both orientations
+        env:
+          MOBTUBE_AVC_BUILD_OUTCOME: ${{ steps.renderer_diagnostic.outcome }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34

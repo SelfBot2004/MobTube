@@ -15,6 +15,14 @@ search=$?
 bash scripts/require-live-frame.sh
 frame=$?
 # Diagnostic only: a local render must never stand in for live playback.
-timeout 45s bash scripts/probe-offline-renderer.sh >.mobile-qa/evidence/offline-renderer.txt 2>&1
+if [[ "${MOBTUBE_AVC_BUILD_OUTCOME:-success}" == success ]]; then
+  timeout 45s bash scripts/probe-offline-renderer.sh >.mobile-qa/evidence/offline-renderer.txt 2>&1
+  renderer=$?
+  if (( renderer != 0 )); then
+    printf 'LOCAL_AVC_NOT_PASSED: probe exited %s\n' "$renderer" >>.mobile-qa/evidence/offline-renderer.txt
+  fi
+else
+  echo 'LOCAL_AVC_NOT_RUN: instrumentation APK build failed' >.mobile-qa/evidence/offline-renderer.txt
+fi
 printf 'QA exit status: smoke=%s offline=%s search=%s live_frame=%s\n' "$smoke" "$offline" "$search" "$frame"
 test "$smoke" -eq 0 && test "$offline" -eq 0 && test "$search" -eq 0 && test "$frame" -eq 0
