@@ -25,3 +25,10 @@ Use [Android window size classes](https://developer.android.com/develop/ui/views
 2. **Android TV build:** Separate Android package and launcher using the same visual tokens and screen models. Confirm remote focus movement and restoration on a TV emulator before claiming compatibility on hardware. Don't change ST-FORK or substitute the old TV UI for the shared design. This does not mean a Tizen TV can install the APK.
 3. **Broaden compatibility:** add compact/large emulation and fold/unfold, gesture navigation, larger text, an older Android device or emulator, and low-memory behaviour. Additional CPU architectures and [16 KB page-size support](https://developer.android.com/guide/practices/page-sizes) need separate build and launch verification where native dependencies are used.
 4. **Packaging:** run phone and TV jobs separately so the mobile build cannot be blocked by a TV regression. Mark compatibility by verified OS, architecture, input and form factor. Never label every Android device supported before evidence exists.
+
+## Repository and APK separation
+
+- `phone/`: handset launcher, handset scale, touch/IME and phone build entry point. The current phone overlay remains buildable until any path migration is tested.
+- `tv/`: Android TV launcher, couch scale, D-pad focus and TV build entry point, explicitly targeting Digihome Android TV 11 first.
+- `shared/`: common screen models, UI components and visual tokens, playback and feed interfaces.
+- Outputs: `MobTube-Phone.apk` and `MobTube-TV.apk`, distinct application IDs and build/release lanes. Neither should replace the other or VeyTube.
