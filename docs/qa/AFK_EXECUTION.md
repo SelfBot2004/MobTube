@@ -13,6 +13,10 @@
 | 5. Saved and Recent | Verify local data survives restart, is distinct per screen | Deduplicate, cap and tolerate malformed rows; preserve titles | Add and test clear-history controls if stable; check no unnecessary URL retention | Stream 2 reviews model-data handling; stream 5 prepares malformed-data fixtures and verifies operations offline |
 | 6. Regression and integration | Set red/green smoke baseline with actual emulator | Exercise offline/recovery, repeat launch, stale results and player return | Run the release-gate suite and record blockers directly against exact SHA | Stream 1 takes workflow/environment issue; stream 6 runs host-testable checks and reduces failed cases |
 
+## Two active tasks
+
+Two active tasks only: (1) working build and QA, staffed by Build/Release, Player and Regression; (2) shared UI and UX quality, staffed by the dedicated Phone/TV Layout reviewer, Home/Search and Saved/Recent. The six roles are ownership lanes, not six concurrent priorities. Move an available agent to a fallback within its task, or have another agent review the blocked step before continuing; keep at most two active tasks. After the phone gate, replace a finished task with Android TV parity when appropriate instead of adding a third task.
+
 ## Transfer rules
 
 - A reproducible blocker, or 15 minutes without useful progress, triggers a handoff. Record SHA, test command, expected/actual result and relevant log excerpt in STATUS.md or the active PR. One workstream owns a file at a time; the reviewer receives the smallest reproducible case. The original owner switches immediately to the independent fallback.
