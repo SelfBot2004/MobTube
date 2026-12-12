@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Assert a live Search result via the actual phone UI. Does not prove playback."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import struct
+import time
+import xml.etree.ElementTree as ET
+
+PKG = "com.selfbot2004.mobtube"
+COMP = PKG + "/com.liskovsoft.smartyoutubetv2.tv.mobile.MobileActivity"
+REMOTE = "/data/local/tmp/mobtube-live-search.xml"
+TITLE = "Big Buck Bunny"
+PLAYER = PKG + "/com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackActivity"
+BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+
+def bounds_center(bounds, width, height):
+    hit = BOUNDS.fullmatch(bounds or "")
+    assert hit, f"Invalid bounds {bounds!r}"
+    left, top, right, bottom = map(int, hit.groups())
+    assert 0 <= left < right <= width and 0 <= top < bottom <= height, f"Offscreen bounds {bounds!r} at {width}×{height}"
+    return (left + right) // 2, (top + bottom) // 2
+
+def activity_is_resumed(output, component):
+    package, cls = component.split("/", 1)
+    short = cls.removeprefix(package)
+    variants = {cls, short}
+    return any(re.search(r"\b(?:topResumedActivity|mResumedActivity)\b", line) and
+               any(re.search(r"(?:^|\s)" + re.escape(package + "/" + c) + r"(?=\s|[}]|$)", line)
+                   for c in variants) for line in output.splitlines())
+
+def matching_card(nodes, title=TITLE):
+    return next((n for n in nodes if n.get("package") == PKG
+                 and n.get("clickable") == n.get("enabled") == "true"
+                 and title.casefold() in (n.get("content-desc") or "").casefold()
+                 and n.get("class") != "android.widget.EditText"), None)
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("serial")
+    p.add_argument("--evidence", type=Path, required=True)
+    a = p.parse_args()
+    a.evidence.mkdir(parents=True, exist_ok=True)
+
+    def adb(*args, binary=False):
+        return subprocess.check_output(["adb", "-s", a.serial, *args], text=not binary, timeout=14)
+
+    def snapshot():
+        adb("shell", "uiautomator", "dump", REMOTE)
+        xml = adb("shell", "cat", REMOTE)
+        (a.evidence / "search-live.xml").write_text(xml)
+        return list(ET.fromstring(xml).iter("node"))
+
+    def poll(fn, seconds=50):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            try:
+                if value := fn(snapshot()):
+                    return value
+            except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                pass
+            time.sleep(1)
+        return None
+
+    def node_by_desc(nodes, target):
+        return next((n for n in nodes if n.get("package") == PKG and n.get("content-desc") == target), None)
+
+    def wait_resumed(component, filename):
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline:
+            out = adb("shell", "dumpsys", "activity", "activities")
+            (a.evidence / filename).write_text(out)
+            if activity_is_resumed(out, component): return
+            time.sleep(1)
+        raise AssertionError(f"Expected foreground activity {component}")
+
+    def tap(node):
+        assert node is not None, "Expected MobTube UI action missing"
+        screenshot = adb("exec-out", "screencap", "-p", binary=True)
+        assert screenshot.startswith(b"\x89PNG\r\n\x1a\n"), "Missing screen dimensions"
+        width, height = struct.unpack(">II", screenshot[16:24])
+        assert width < height, "Expected portrait from baseline smoke"
+        x, y = bounds_center(node.get("bounds"), width, height)
+        adb("shell", "input", "tap", str(x), str(y))
+
+    try:
+        assert any(line.strip() == f"package:{PKG}" for line in adb("shell", "pm", "list", "packages", PKG).splitlines()), f"Expected exact APK package: {PKG}"
+        adb("shell", "am", "force-stop", PKG)
+        assert "Status: ok" in adb("shell", "am", "start", "-W", "-n", COMP)
+        tap(poll(lambda n: node_by_desc(n, "Search videos")))
+        adb("shell", "input", "text", TITLE.replace(" ", "%s"))
+        tap(poll(lambda n: node_by_desc(n, "Submit search"), seconds=15))
+        def outcome(nodes):
+            # Require the submitted-search screen, not a similarly named Home card.
+            if not any(n.get("package") == PKG and n.get("text") == "Search results" for n in nodes):
+                return None
+            if card := matching_card(nodes):
+                return ("PASS", card)
+            if message := next((n.get("text") for n in nodes if n.get("package") == PKG and n.get("text") in
+                                ("Search couldn’t load", "No matching videos", "No videos returned")), None):
+                return ("FAIL", message)
+            return None
+        result = poll(outcome)
+        (a.evidence / "search-live.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+        assert result and result[0] == "PASS", f"No live tappable result: {result!r}"
+        card = result[1]
+        print(f"LIVE_SEARCH_PASS: {card.get('content-desc')!r}", flush=True)
+        tap(card)
+        wait_resumed(PLAYER, "search-route.txt")
+        print("SEARCH_RESULT_ROUTE_PASS: tapped result opened the MobTube player activity.", flush=True)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_resumed(COMP, "search-route-back.txt")
+        assert poll(lambda nodes: matching_card(nodes) if any(n.get("text") == "Search results" and n.get("package") == PKG for n in nodes) else None, seconds=25), "Back did not restore the matching search result"
+        print("SEARCH_RESULT_BACK_PASS: matching result restored. FIRST_FRAME was not measured.", flush=True)
+    finally:
+        adb("shell", "rm", "-f", REMOTE)
+
+if __name__ == "__main__":
+    main()

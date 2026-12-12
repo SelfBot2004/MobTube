@@ -42,6 +42,7 @@ if "MobTubePlaybackQa" not in source:
     fragment.write_text(source.replace(needle, needle + """
         if (com.liskovsoft.smartyoutubetv2.tv.BuildConfig.DEBUG
                 && "stmobile".equals(com.liskovsoft.smartyoutubetv2.tv.BuildConfig.FLAVOR)) {
+            android.util.Log.i("MobTubePlaybackQa", "STAGE PLAYER_BOUND");
             mPlayer.addVideoListener(new com.google.android.exoplayer2.video.VideoListener() {
                 @Override public void onRenderedFirstFrame() {
                     android.util.Log.i("MobTubePlaybackQa", "FIRST_FRAME");
@@ -78,3 +79,26 @@ if "MobTubePlaybackQa" not in source:
                 }
             });
         }""", 1))
+
+# Fixed stage labels only. Keep the original behavior and never log media URLs.
+loader = target / "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/VideoLoaderController.java"
+loader_source = loader.read_text()
+if "MobTubePlaybackQa" not in loader_source:
+    def stage(label):
+        return ('if (com.liskovsoft.smartyoutubetv2.common.BuildConfig.DEBUG'
+                ' && getContext() != null && "com.selfbot2004.mobtube".equals(getContext().getPackageName())) '
+                '{ android.util.Log.i("MobTubePlaybackQa", "STAGE ' + label + '"); }')
+    for anchor, label in (
+        ("        mFormatInfoAction = mediaItemManager.getFormatInfoObserve(video.videoId)", "FORMAT_REQUEST"),
+        ("                               mErrorFixerController.runFormatErrorAction(error);", "FORMAT_ERROR"),
+        ('            Log.d(TAG, "Empty format info received.', "FORMAT_EMPTY"),
+    ):
+        if loader_source.count(anchor) != 1:
+            raise SystemExit("Unexpected player load stage layout")
+        indent = anchor[:len(anchor) - len(anchor.lstrip())]
+        loader_source = loader_source.replace(anchor, indent + stage(label) + "\n" + anchor, 1)
+    block = "        if (formatInfo.isUnplayable()) {\n"
+    if loader_source.count(block) != 1:
+        raise SystemExit("Unexpected playability check layout")
+    loader_source = loader_source.replace(block, block + "            " + stage("FORMAT_UNPLAYABLE") + "\n", 1)
+    loader.write_text(loader_source)

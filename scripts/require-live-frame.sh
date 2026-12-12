@@ -35,6 +35,9 @@ from collections import Counter
 reasons = Counter(re.findall(r"MobTubePlaybackQa[ \t]*\([^)\n]*\)[ \t]*:[ \t]*PLAYER_ERROR type=(SOURCE|RENDERER|UNEXPECTED|REMOTE|OOM|OTHER) category=(DNS|TLS|TIMEOUT|HTTP_STATUS|HTTP_IO|FORMAT|LIVE_WINDOW|CODEC|OTHER)[ \t]*$", logs, re.MULTILINE))
 for (kind, category), count in sorted(reasons.items()):
     print(f"player_error_{kind}_{category}={count}")
+stages = Counter(re.findall(r"^\S/MobTubePlaybackQa[ \t]*\([^)\n]*\)[ \t]*:[ \t]*STAGE (PLAYER_BOUND|FORMAT_REQUEST|FORMAT_ERROR|FORMAT_UNPLAYABLE|FORMAT_EMPTY)[ \t]*$", logs, re.MULTILINE))
+for stage, count in sorted(stages.items()):
+    print(f"stage_{stage}={count}")
 ' > "$evidence/live-frame-symptoms.txt" || true
     fi
     a shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" \
