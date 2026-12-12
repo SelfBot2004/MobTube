@@ -29,6 +29,7 @@ Use [Android window size classes](https://developer.android.com/develop/ui/views
 ## Repository and APK separation
 
 - `phone/`: handset launcher, handset scale, touch/IME and phone build entry point. The current phone overlay remains buildable until any path migration is tested.
-- `tv/`: Android TV launcher, couch scale, D-pad focus and TV build entry point, explicitly targeting Digihome Android TV 11 first.
+- `tv/home/`: **ModTube Home TV**, Android TV launcher, couch scale, D-pad focus and build entry point for the Digihome Android TV 11.
+- `tv/dads/`: **ModTube Dads TV**, a separate Samsung target. Confirm exact model and OS before scaffolding or promising installation. A Tizen set does not install Android APKs.
 - `shared/`: common screen models, UI components and visual tokens, playback and feed interfaces.
-- Outputs: `MobTube-Phone.apk` and `MobTube-TV.apk`, distinct application IDs and build/release lanes. Neither should replace the other or VeyTube.
+- Android outputs: `MobTube-Phone.apk` and `ModTube-Home-TV.apk`, distinct application IDs and build/release lanes. Neither should replace the other or VeyTube. Keep any future Dads TV output separate and in the format its confirmed platform supports.
