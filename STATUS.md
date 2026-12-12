@@ -27,3 +27,7 @@ Do not call player entry a successful playback. Keep the first stable APK separa
 **16:30 UK:** candidate `0ef0f53` built again, but live video did not render. Test gate withheld the APK. [Latest emulator run](https://github.com/SelfBot2004/MobTube/actions/runs/48997008481).
 
 **19:00 UK:** [candidate `a16c874`, run 49010556419](https://github.com/SelfBot2004/MobTube/actions/runs/49010556419) passed offline recovery, found a real Blender search result, and opened the player from that result. Neither that entry point nor the direct-link check produced a frame. The redacted artifact counted one player error without stage or typed error markers, so the cause is still unknown. No physical device was tested.
+
+**Next phone check:** [run 49013596302](https://github.com/SelfBot2004/MobTube/actions/runs/49013596302) verifies the QA markers are present in the APK and collects only fixed, non-sensitive labels. The latest search run did not establish Back after the long no-frame wait; the prior shorter route test did. Keep Search Back separate from the frame wait in the next QA change.
+
+**Dad’s Samsung Tizen:** [run 49013528707](https://github.com/SelfBot2004/MobTube/actions/runs/49013528707) passed host and Chrome rechecks for preserving an unreadable Saved list and requiring explicit Reset. It does not verify a signed Samsung package or playback on the physical TV.
