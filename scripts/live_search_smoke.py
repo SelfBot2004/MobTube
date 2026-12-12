@@ -56,7 +56,8 @@ def main():
         until = time.monotonic() + seconds
         while time.monotonic() < until:
             try:
-                if value := fn(snapshot()):
+                value = fn(snapshot())
+                if value is not None:
                     return value
             except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 pass
@@ -102,7 +103,8 @@ def main():
             # Require the submitted-search screen, not a similarly named Home card.
             if not any(n.get("package") == PKG and n.get("text") == "Search results" for n in nodes):
                 return None
-            if card := matching_card(nodes):
+            card = matching_card(nodes)
+            if card is not None:
                 return ("PASS", card)
             if message := next((n.get("text") for n in nodes if n.get("package") == PKG and n.get("text") in
                                 ("Search couldn’t load", "No matching videos", "No videos returned")), None):
