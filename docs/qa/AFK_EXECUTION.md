@@ -1,6 +1,8 @@
 # MobTube: six workstreams and failover
 
-**AFK run window:** 15:30–19:30 UK time, 12 December 2026. The earlier slot below includes baseline preparation. This is a development cutoff, not a guarantee that all 100 roadmap items will ship. GitHub Actions runs the build and emulator checks independently of any user's phone. Keep the SmartTube TV baseline unchanged.
+**AFK run window:** 15:30–19:30 UK time, 12 December 2026. The earlier slot below includes baseline preparation. This is a development cutoff, not a guarantee that all 100 roadmap items will ship. GitHub Actions runs the build and emulator checks independently of any user's phone. Keep the SmartTube and VeyTube TV baselines unchanged.
+
+**Current scope:** [one MobTube interface](../ADAPTIVE_CLIENT.md), adapted to phone touch and Android TV D-pad with different scale, not two distinct designs. Phone is the first delivery gate. Once it passes, the TV fallback work can scaffold a separate package and test focus, OK/Back, keyboard and couch-scale layouts while preserving the same screens. Do not claim TV or Samsung Tizen support without the appropriate build and evidence. Continue scheduled development through 19:30 under the existing freeze rule.
 
 | Stream | 15:00–16:00 | 16:00–17:30 | 17:30–19:10 | If blocked / second owner |
 | --- | --- | --- | --- | --- |
