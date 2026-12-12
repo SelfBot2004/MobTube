@@ -24,3 +24,5 @@ Do not call player entry a successful playback. Keep the first stable APK separa
 **16:00 UK:** queued candidate `02b805b` with redacted transport, format and decoder diagnostics. The first-frame requirement is unchanged. [Candidate evidence run](https://github.com/SelfBot2004/MobTube/actions/runs/48991983216).
 
 **16:30 UK:** candidate `0ef0f53` built again, but live video did not render. Test gate withheld the APK. [Latest emulator run](https://github.com/SelfBot2004/MobTube/actions/runs/48997008481).
+
+**Next candidate:** [run 48998345540](https://github.com/SelfBot2004/MobTube/actions/runs/48998345540) checks offline recovery, live search, result-to-player routing, Back and live first frame independently. Fixed-label diagnostics now distinguish player binding from format retrieval without logging URLs or credentials.
