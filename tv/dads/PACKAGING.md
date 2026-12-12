@@ -13,12 +13,15 @@ From the repo root, run `sh scripts/verify-dads-tv.sh`. This only checks the man
 
    ```sh
    SAMSUNG_TV_PROFILE='your existing certificate profile'
-   sh scripts/verify-dads-tv.sh &&
-     tizen build-web -- "$PWD/tv/dads" &&
-     tizen package -t wgt -s "$SAMSUNG_TV_PROFILE" -- "$PWD/tv/dads/.buildResult"
+   stage="$(sh scripts/stage-dads-tv.sh)" &&
+     sh scripts/verify-dads-tv.sh "$stage" &&
+     tizen build-web -- "$stage" &&
+     tizen package -t wgt -s "$SAMSUNG_TV_PROFILE" -- "$stage/.buildResult"
    ```
 
-3. Inspect the actual output filename in `tv/dads/.buildResult`. Run `sh scripts/verify-dads-tv.sh tv/dads "tv/dads/.buildResult/<actual filename>.wgt"` and record the checksum (`shasum -a 256` on macOS, or `sha256sum` on Linux). Two signature XML documents are necessary but not sufficient: this check is not cryptographic verification and does not establish the TV’s acceptance. A ZIP renamed to .wgt is not signed.
+If your Studio release expects project metadata, create a separate Samsung TV Web Application project from the empty template, copy the same six runtime files into that project and verify the finished WGT. Do not import the whole MobTube repo.
+
+3. Inspect the actual output filename in `$stage/.buildResult`. Run `sh scripts/verify-dads-tv.sh tv/dads "$stage/.buildResult/<actual filename>.wgt"` and record the checksum (`shasum -a 256` on macOS, or `sha256sum` on Linux). Two signature XML documents are necessary but not sufficient: this check is not cryptographic verification and does not establish the TV’s acceptance. A ZIP renamed to .wgt is not signed.
 
 ## Owner-approved physical check (not part of CI)
 
@@ -28,7 +31,7 @@ Only with the owner’s agreement, follow Samsung’s TV Device guide to use Dev
 TV_TARGET='target name shown by sdb devices'
 WGT_BASENAME='actual filename ending .wgt'
 APP_ID='application ID from config.xml'
-tizen install -t "$TV_TARGET" --name "$WGT_BASENAME" -- "$PWD/tv/dads/.buildResult" &&
+tizen install -t "$TV_TARGET" --name "$WGT_BASENAME" -- "$stage/.buildResult" &&
   tizen run -t "$TV_TARGET" -p "$APP_ID"
 ```
 

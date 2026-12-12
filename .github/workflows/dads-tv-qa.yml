@@ -15,6 +15,10 @@ jobs:
       - name: Validate Tizen project and local client behavior
         run: |
           sh scripts/verify-dads-tv.sh
+          stage="$(sh scripts/stage-dads-tv.sh)"
+          sh scripts/verify-dads-tv.sh "$stage"
+          test "$(find "$stage" -maxdepth 1 -type f | wc -l)" -eq 6
+          python3 scripts/test-dads-tv-package.py
           node scripts/test-dads-tv-links.cjs
           node scripts/test-dads-tv-app.cjs tv/dads
   browser-tests:

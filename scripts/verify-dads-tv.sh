@@ -7,12 +7,15 @@ from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 import re
 import struct
+import stat
 import sys
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 project, wgt = Path(sys.argv[1]), sys.argv[2]
+runtime = {"config.xml", "index.html", "icon.png", "styles.css", "app.js", "modtube-video.js"}
+signatures = {"author-signature.xml", "signature1.xml"}
 widget = "{http://www.w3.org/ns/widgets}"
 tizen = "{http://tizen.org/ns/widgets}"
 
@@ -78,17 +81,25 @@ def source_read(path):
     return src.read_bytes()
 
 try:
+    for name in sorted(runtime):
+        require(not (project / name).is_symlink(), "runtime asset must not be a symlink: " + name)
+        source_read(name)
     source = manifest(source_read("config.xml"))
     confirm_assets(source, source_read)
     print("Source layout checked:", source[0], source[1])
     if wgt:
         require(Path(wgt).suffix == ".wgt", "expected explicit .wgt, not preview/source zip or APK")
         with ZipFile(wgt) as z:
-            require(z.testzip() is None, "archive CRC failure")
             names = z.namelist()
             require(len(names) == len(set(names)), "duplicate archive entry")
-            for name in names:
-                pathcheck(name.rstrip("/"))
+            require(set(names) == runtime | signatures, "WGT must contain only the six runtime files and two signatures")
+            require(sum(x.file_size for x in z.infolist()) <= 4 * 1024 * 1024, "candidate package is unexpectedly large")
+            for entry in z.infolist():
+                pathcheck(entry.filename)
+                require(not stat.S_ISLNK(entry.external_attr >> 16), "archive symlinks are not allowed")
+            require(z.testzip() is None, "archive CRC failure")
+            for name in sorted(runtime):
+                require(z.read(name) == source_read(name), "WGT file differs from tested source: " + name)
             require(manifest(z.read("config.xml")) == source, "package app ID, version or asset paths differ")
             confirm_assets(source, z.read)
             for filename in ("author-signature.xml", "signature1.xml"):
