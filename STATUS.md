@@ -40,6 +40,8 @@ Do not call player entry a successful playback. Keep the first stable APK separa
 
 **20:00 UK Samsung:** candidate `294a8f5` distinguishes unavailable storage reads from denied writes, with both paths regression-tested in the next host run. No physical verification.
 
-**20:30 UK:** [phone run 49019814526](https://github.com/SelfBot2004/MobTube/actions/runs/49019814526) compiled the synthetic renderer test but did not run it because the instrumentation APK was not found by the original path. That is not a decode failure. Candidate `3cce958` selects by exact package identity. Live first-frame and delayed Back gates still fail.
+**20:30 UK:** [phone run 49019814526](https://github.com/SelfBot2004/MobTube/actions/runs/49019814526) reported a missing instrumentation APK. The later log review below identifies the earlier fixture-build failure; no local renderer result was produced.
 
 **20:30 UK Samsung:** [optional no-install playback check](https://github.com/SelfBot2004/MobTube/blob/1f34c34b3cd5e71fdedd240307e9c7a18c6b9873/tv/dads/PACKAGING.md#optional-playback-destination-check-no-install) is documented. Actual install, Samsung watch-link handoff, video and return still need the physical TV and the owner's approval.
+
+**21:00 UK:** Logs for [run 49019814526](https://github.com/SelfBot2004/MobTube/actions/runs/49019814526) and [run 49022557575](https://github.com/SelfBot2004/MobTube/actions/runs/49022557575) show that the hosted runner lacked `ffmpeg`. The fixture step exited before Gradle could build the instrumentation APK, so neither run tested local decoding. The phone package and emulator smoke are separate: the later one-press Back check still failed, and live first frame has not been verified. The next candidate removes the fixture’s runtime dependency on `ffmpeg`; the live release gate remains unchanged.
