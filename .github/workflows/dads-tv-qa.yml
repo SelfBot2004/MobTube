@@ -1,0 +1,36 @@
+name: ModTube Dads TV QA
+on:
+  push:
+    branches: [main, work/modtube-dads-tv]
+    paths: ['tv/dads/**', 'scripts/*dads-tv*', '.github/workflows/dads-tv-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - name: Validate Tizen project and local client behavior
+        run: |
+          sh scripts/verify-dads-tv.sh
+          node scripts/test-dads-tv-links.cjs
+          node scripts/test-dads-tv-app.cjs tv/dads
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - name: Test remote navigation in a Chrome desktop surrogate
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          export MODTUBE_TEST_URL=http://127.0.0.1:8766/
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory tv/dads > /tmp/modtube-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS "$MODTUBE_TEST_URL" >/dev/null
+          node scripts/test-dads-tv-remote.cjs tv/dads

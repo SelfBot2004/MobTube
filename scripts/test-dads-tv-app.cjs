@@ -1,0 +1,106 @@
+/* App logic regression with a deterministic fake DOM, not a UI/device test. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const dir = path.resolve(process.argv[2] || ".");
+const code = fs.readFileSync(path.join(dir, "app.js"), "utf8");
+const one = "aqz-KE-bpKQ", two = "dQw4w9WgXcQ";
+const storage = new Map();
+function fixture() {
+  const byId = {};
+  const element = (tag, pos = [0,0]) => {
+    const handlers = {};
+    let content = "";
+    const node = {tagName:tag.toUpperCase(), hidden:false, disabled:false, children:[], attr:{},
+      value:"", rect:pos, parent:null,
+      get textContent(){return content;},
+      set textContent(v){content=v; this.children=[];},
+      appendChild(x){x.parent=this; this.children.push(x); return x;},
+      remove(){ if(this.parent) this.parent.children.splice(this.parent.children.indexOf(this),1); },
+      getClientRects(){ for(let e=this;e;e=e.parent) if(e.hidden)return []; return [1]; },
+      getBoundingClientRect(){const [x,y]=this.rect;return {left:x,top:y,right:x+124,bottom:y+44};},
+      contains(n){return this===n || this.children.some(c=>c.contains(n));},
+      focus(){document.activeElement=this;},
+      blur(){document.activeElement=body;},
+      setAttribute(k,v){this.attr[k]=v;},
+      removeAttribute(k){delete this.attr[k]; delete this[k];},
+      addEventListener(k,f){(handlers[k] ||= []).push(f);},
+      dispatch(k,v={}){const event={defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},...v}; for(const h of handlers[k]||[])h(event); return event;},
+      querySelector(s){if(s==="p")return this.children.find(e=>e.tagName==="P"); if(s==="button")return this.children.find(e=>e.tagName==="BUTTON");const hit=s.match(/^\[data-video="(.+)"\]$/);return hit&&this.children.flatMap(li=>li.children).find(x=>x.attr["data-video"]===hit[1]);},
+      querySelectorAll(){return this.children.flatMap(child=>[child,...child.querySelectorAll()]).filter(x=>["INPUT","BUTTON"].includes(x.tagName));}
+    };
+    return node;
+  };
+  const body=element("body");
+  const define=(id,tag,p,x,y)=>byId[id]=p.appendChild(element(tag,[x||0,y||0]));
+  const form=define("video-form","form",body);
+  const input=define("video-input","input",form,40,40);
+  define("submit","button",form,200,40);
+  const list=define("saved-list","ul",body);
+  define("empty-state","p",body); define("status","p",body);
+  const panel=define("player-panel","section",body);
+  const holder=define("player-placeholder","section",panel); holder.appendChild(element("p"));
+  define("player-frame","iframe",panel).hidden=true;
+  define("open-youtube","button",panel,600,352).disabled=true;
+  define("play-here","button",panel,690,352).disabled=true;
+  define("close-player","button",panel,800,352).disabled=true;
+  const dialog=define("fallback-dialog","div",body); dialog.hidden=true;
+  define("fallback-message","p",dialog);
+  define("close-fallback","button",dialog,440,360);
+  define("add-sample","button",body,40,120);
+  list.appendChild=function(li) { li.parent=this; li.children.forEach((c,i)=>c.rect=[40+i*160,180+70*this.children.length]); this.children.push(li); return li; };
+  let keydown;
+  const document={body,activeElement:body,getElementById:id=>byId[id],createElement:element,
+    querySelectorAll:()=>body.querySelectorAll(),addEventListener:(name,cb)=>{if(name==="keydown")keydown=cb;}};
+  const ctx={document,location:{protocol:"file:",origin:"null"},URL, localStorage:{
+    getItem:k=>storage.get(k), setItem:(k,v)=>storage.set(k,v)},
+    tizen:{ ApplicationControl:function(operation,uri){ctx.lastHandoff=[operation,uri];},application:{
+      launchAppControl:(_a,_b,_c,fail)=>{if(ctx.deferFailure) ctx.failLater=fail; else fail();},
+      getCurrentApplication:()=>({exit:()=>{ctx.exited=true;}})}}
+  };
+  ctx.window=ctx;
+  const linkFile=path.join(dir,"modtube-video.js");
+  if(fs.existsSync(linkFile)) ctx.ModTubeVideo=require(linkFile);
+  else ctx.ModTubeVideo={parse:s=>/^[\w-]{11}$/.test(s||"")?{id:s,watchUrl:"https://www.youtube.com/watch?v="+s}:null};
+  vm.runInNewContext(code,ctx,{filename:"app.js"});
+  return { document, byId, list, input, ctx, add:s=>{input.value=s; form.dispatch("submit");},
+    key:key=>{const e={ key, defaultPrevented:false, keyCode:key==="SamsungBack"?10009:0,
+      preventDefault(){this.defaultPrevented=true;} }; keydown(e); return e; } };
+}
+const f=fixture();
+assert.ok(f.byId["saved-list"].children.length===0);
+f.add("https://youtu.be.invalid/"+one);
+assert.match(f.byId.status.textContent,/valid/i);
+f.add(one); f.add(one);
+assert.equal(f.list.children.length,1);
+assert.equal(f.document.activeElement,f.list.children[0].children[0]);
+f.key("ArrowRight"); assert.equal(f.document.activeElement,f.list.children[0].children[1]);
+f.key("ArrowLeft"); assert.equal(f.document.activeElement,f.list.children[0].children[0]);
+f.document.activeElement.dispatch("click");
+assert.equal(f.document.activeElement,f.byId["open-youtube"]);
+assert.equal(f.byId["player-frame"].hidden,true);
+f.byId["open-youtube"].dispatch("click");
+assert.equal(f.byId["fallback-dialog"].hidden,false);
+assert.deepEqual(f.ctx.lastHandoff,["http://tizen.org/appcontrol/operation/view","https://www.youtube.com/watch?v="+one]);
+assert.equal(f.key("SamsungBack").defaultPrevented,true);
+assert.equal(f.byId["fallback-dialog"].hidden,true);
+assert.equal(f.key("SamsungBack").defaultPrevented,true);
+assert.equal(f.document.activeElement,f.list.children[0].children[0]);
+f.input.focus();
+assert.equal(f.key("SamsungBack").defaultPrevented,true);
+assert.equal(f.document.activeElement,f.byId.submit);
+assert.equal(f.key("SamsungBack").defaultPrevented,true);
+assert.equal(f.ctx.exited,true, "Back at app root requests normal Tizen exit");
+f.list.children[0].children[0].dispatch("click");
+f.ctx.deferFailure=true;
+f.byId["open-youtube"].dispatch("click");
+assert.equal(f.key("SamsungBack").defaultPrevented,true);
+f.ctx.failLater();
+assert.equal(f.byId["fallback-dialog"].hidden,true, "a stale launch callback may not open the fallback dialog");
+f.add(two);
+const r=fixture(); assert.equal(r.list.children.length,2);
+r.list.children[0].children[1].dispatch("click");
+assert.equal(r.list.children.length,1);
+assert.equal(fixture().list.children.length,1);
+console.log("ModTube TV app logic passed with fake DOM/storage/Tizen handoff. No hardware or playback tested.");

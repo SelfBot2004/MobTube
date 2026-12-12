@@ -1,0 +1,184 @@
+/* ModTube Dads TV: local library, explicit playback handoff and D-pad focus. */
+(function () {
+  "use strict";
+  var by = function (id) { return document.getElementById(id); };
+  var form = by("video-form"), input = by("video-input"), list = by("saved-list");
+  var frame = by("player-frame"), placeholder = by("player-placeholder");
+  var external = by("open-youtube"), close = by("close-player");
+  var status = by("status"), fallback = by("fallback-dialog"), fallbackClose = by("close-fallback");
+  var key = "modtube.dads.saved.v1", saved = [], current = null, returnFocus = null, requestVersion = 0;
+  var preview = by("play-here");
+  var webOrigin = location.protocol === "https:" ? location.origin : null;
+  var storageError = false;
+
+  function read() {
+    try {
+      var raw = localStorage.getItem(key) || "[]";
+      if (raw.length > 4096) return [];
+      var data = JSON.parse(raw);
+      if (!Array.isArray(data)) return [];
+      return data.slice(0, 50).filter(function (x, i, all) {
+        return typeof x === "string" && /^[A-Za-z0-9_-]{11}$/.test(x) && all.indexOf(x) === i;
+      });
+    } catch (error) { return []; }
+  }
+  function write() {
+    try { localStorage.setItem(key, JSON.stringify(saved)); return true; }
+    catch (error) { return false; }
+  }
+  function announce(message) { status.textContent = message; }
+  function button(text, action, label) {
+    var b = document.createElement("button");
+    b.type = "button"; b.textContent = text; b.addEventListener("click", action);
+    if (label) b.setAttribute("aria-label", label);
+    return b;
+  }
+  function render(focusId) {
+    list.textContent = "";
+    by("empty-state").hidden = saved.length !== 0;
+    saved.forEach(function (id) {
+      var entry = document.createElement("li");
+      entry.setAttribute("data-video-id", id);
+      var open = button(id, function () { choose(id); }, "Select YouTube video " + id);
+      open.setAttribute("data-video", id);
+      var remove = button("Remove", function () {
+        var index = saved.indexOf(id);
+        saved.splice(index, 1);
+        storageError = !write();
+        if (current === id) clearPlayer(false);
+        render(saved[Math.min(index, saved.length - 1)] || "");
+        announce(storageError ? "Removed for this session. Storage is unavailable." : "Video removed.");
+      }, "Remove saved video " + id);
+      entry.appendChild(open); entry.appendChild(remove); list.appendChild(entry);
+    });
+    if (typeof focusId === "string") {
+      var target = focusId && list.querySelector('[data-video="' + focusId + '"]');
+      (target || input).focus();
+    }
+  }
+  function add(id) {
+    if (saved.indexOf(id) < 0) {
+      if (saved.length >= 50) { announce("Library full. Remove a video before adding another."); return; }
+      saved.unshift(id); storageError = !write();
+      announce(storageError ? "Saved for this session. Storage is unavailable." : "Video saved.");
+    } else {
+      announce("That video is already saved.");
+    }
+    input.value = "";
+    render(id);
+  }
+  function choose(id) {
+    requestVersion++;
+    current = id; returnFocus = id;
+    external.disabled = false; close.disabled = false;
+    preview.hidden = !webOrigin; preview.disabled = !webOrigin;
+    frame.removeAttribute("src"); frame.hidden = true; placeholder.hidden = false;
+    placeholder.querySelector("p").textContent = "Ready to open this video on YouTube.";
+    announce(webOrigin ? "Choose Play here or Open in YouTube." : "Select Open in YouTube. This packaged build does not embed video.");
+    (webOrigin ? preview : external).focus();
+  }
+  function showPreview() {
+    if (!current || !webOrigin) return;
+    var url = window.ModTubeVideo.embed(current, webOrigin);
+    if (!url) return;
+    frame.src = url; frame.hidden = false; placeholder.hidden = true;
+    announce("Player requested. If it cannot play here, open the video on YouTube.");
+  }
+  function clearPlayer(restore) {
+    requestVersion++;
+    frame.hidden = true; frame.removeAttribute("src"); placeholder.hidden = false;
+    placeholder.querySelector("p").textContent = "Select a saved video";
+    close.disabled = true; external.disabled = true; preview.disabled = true; current = null;
+    if (restore) ((returnFocus && list.querySelector('[data-video="' + returnFocus + '"]')) || input).focus();
+    returnFocus = null;
+  }
+  function hideFallback() {
+    fallback.hidden = true;
+    (external.disabled ? input : external).focus();
+  }
+  function openWatch() {
+    var video = window.ModTubeVideo.parse(current);
+    if (!video) return;
+    var generation = ++requestVersion;
+    function stillSelected() { return requestVersion === generation && current === video.id; }
+    function failedToOpen() {
+      if (!stillSelected()) return;
+      by("fallback-message").textContent = "This TV did not open the link. Use the YouTube app from the TV Home menu. Video ID: " + video.id + ".";
+      fallback.hidden = false; fallbackClose.focus();
+    }
+    try {
+      if (window.tizen && tizen.application && typeof tizen.ApplicationControl === "function" &&
+          typeof tizen.application.launchAppControl === "function") {
+        var target = new tizen.ApplicationControl("http://tizen.org/appcontrol/operation/view", video.watchUrl, null, null, null, null);
+        tizen.application.launchAppControl(target, null, function () {
+          if (stillSelected()) announce("Link sent to the TV’s chosen app.");
+        }, failedToOpen, null);
+        return;
+      }
+      if (window.tizen) { failedToOpen(); return; }
+      var a = document.createElement("a");
+      a.href = video.watchUrl; a.target = "_blank"; a.rel = "noopener";
+      document.body.appendChild(a); a.click(); a.remove();
+      announce("YouTube watch link requested.");
+    } catch (error) { failedToOpen(); }
+  }
+  function visibleControls() {
+    var scope = fallback.hidden ? document : fallback;
+    return Array.prototype.slice.call(scope.querySelectorAll("input,button,[tabindex='0']"))
+      .filter(function (n) { return !n.disabled && n.getClientRects().length > 0; });
+  }
+  function next(direction) {
+    var controls = visibleControls(), active = document.activeElement;
+    if (controls.indexOf(active) < 0) { if (controls[0]) controls[0].focus(); return; }
+    var box = active.getBoundingClientRect();
+    var insideList = list.contains(active);
+    var horizontal = direction === "ArrowLeft" || direction === "ArrowRight";
+    var sign = (direction === "ArrowLeft" || direction === "ArrowUp") ? -1 : 1;
+    var winner = null, score = Infinity;
+    controls.forEach(function (n) {
+      if (n === active) return;
+      var b = n.getBoundingClientRect();
+      var x = (b.left + b.right - box.left - box.right) / 2;
+      var y = (b.top + b.bottom - box.top - box.bottom) / 2;
+      var forward = sign * (horizontal ? x : y), side = Math.abs(horizontal ? y : x);
+      if (forward <= 4 || side > 1200) return;
+      var cost = forward + side * 2.4 + (insideList && !horizontal && !list.contains(n) ? 35 : 0);
+      if (cost < score) { winner = n; score = cost; }
+    });
+    if (winner) winner.focus();
+  }
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    var video = window.ModTubeVideo.parse(input.value);
+    if (!video) { announce("Enter a valid YouTube video link or 11-character ID."); input.focus(); return; }
+    add(video.id);
+  });
+  var sample = by("add-sample");
+  if (sample) sample.addEventListener("click", function () { add("aqz-KE-bpKQ"); });
+  external.addEventListener("click", openWatch);
+  preview.addEventListener("click", showPreview);
+  close.addEventListener("click", function () { clearPlayer(true); announce("Player closed."); });
+  fallbackClose.addEventListener("click", hideFallback);
+  document.addEventListener("keydown", function (event) {
+    var name = event.key && event.key !== "Unidentified" ? event.key : ({37:"ArrowLeft",38:"ArrowUp",39:"ArrowRight",40:"ArrowDown",10009:"Back"})[event.keyCode];
+    if (event.keyCode === 10009 || name === "Escape" || name === "Back" || name === "BrowserBack") {
+      if (!fallback.hidden) { event.preventDefault(); hideFallback(); }
+      else if (document.activeElement === input) { event.preventDefault(); input.blur(); form.querySelector("button").focus(); }
+      else if (current) { event.preventDefault(); clearPlayer(true); }
+      else if (event.keyCode === 10009 && window.tizen && tizen.application) {
+        try { tizen.application.getCurrentApplication().exit(); event.preventDefault(); }
+        catch (error) { announce("Use Home on your remote to leave ModTube."); }
+      }
+      return;
+    }
+    if (name === "Tab" && !fallback.hidden) { event.preventDefault(); fallbackClose.focus(); return; }
+    if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].indexOf(name) >= 0) {
+      if (document.activeElement === input && (name === "ArrowLeft" || name === "ArrowRight")) return;
+      event.preventDefault(); next(name);
+    }
+  });
+  saved = read();
+  render();
+  var start = by("add-sample") || input;
+  start.focus();
+}());

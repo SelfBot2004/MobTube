@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; frame-src https://www.youtube.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+<title>ModTube Dads TV</title><link rel="stylesheet" href="styles.css">
+<script defer src="modtube-video.js"></script><script defer src="app.js"></script>
+</head><body><main class="tv-shell">
+<header class="masthead"><div class="brand"><span class="brand-icon" aria-hidden="true">&#9654;</span><h1>ModTube</h1><span class="badge">Dads TV</span></div><span class="remote-hint">Arrows to move · OK to select · Back to close</span></header>
+<div class="workspace"><section class="shelf surface" aria-labelledby="shelf-title">
+<p class="eyebrow">YOUR LIBRARY</p><h2 id="shelf-title">Saved videos</h2>
+<form id="video-form"><label for="video-input">Add a YouTube link or video ID</label><div class="input-row"><input id="video-input" type="text" inputmode="url" placeholder="Link or video ID" maxlength="2048" spellcheck="false" autocomplete="off" required><button class="primary" type="submit">Save</button></div></form>
+<button id="add-sample" type="button">Add test video</button><p id="status" role="status" aria-live="polite"></p>
+<p id="empty-state">Nothing saved yet. Try the test video or add your own link.</p><ul id="saved-list" class="saved-list" aria-label="Saved videos"></ul>
+</section><section id="player-panel" class="player surface" aria-labelledby="player-title">
+<p class="eyebrow">WATCH</p><h2 id="player-title">Video</h2><div class="screen">
+<div id="player-placeholder" class="placeholder"><span aria-hidden="true">&#9654;</span><p>Select a saved video</p></div><iframe id="player-frame" title="Official YouTube video player" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen hidden></iframe></div>
+<div class="player-actions"><button id="play-here" type="button" disabled hidden>Play here</button><button id="open-youtube" type="button" disabled>Open in YouTube</button><button id="close-player" type="button" disabled>Back to list</button></div>
+</section></div></main>
+<div id="fallback-dialog" class="backdrop" role="dialog" aria-modal="true" aria-labelledby="fallback-title" aria-describedby="fallback-message" hidden><section class="dialog surface"><h2 id="fallback-title">Couldn’t open the video</h2><p id="fallback-message">Use YouTube from the TV Home menu.</p><button id="close-fallback" type="button">Close message</button></section></div></body></html>

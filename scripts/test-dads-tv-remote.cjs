@@ -1,0 +1,84 @@
+/* Run: node test-remote.cjs [path to web app folder]. Uses host Chromium/Playwright.
+ * Desktop behavior with simulated Samsung key, not Tizen hardware/playback proof. */
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const fs = require("node:fs");
+const { pathToFileURL } = require("node:url");
+const { chromium } = require("playwright");
+
+const index = process.env.MODTUBE_TEST_URL || pathToFileURL(path.resolve(process.argv[2] || ".", "index.html")).href;
+const ID = "aqz-KE-bpKQ";
+const OTHER = "dQw4w9WgXcQ";
+const q = id => "#"+id;
+const video = id => '#saved-list [data-video="'+id+'"]';
+const active = (page, selector) => page.evaluate(s => document.activeElement.matches(s), selector);
+const errorEvents = [];
+async function back(page) {
+  return page.evaluate(() => {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Unidentified", keyCode: 10009 });
+    if (event.keyCode !== 10009) throw new Error("Fake key event lacks Samsung Back key code");
+    (document.activeElement || document).dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+}
+async function add(page, id) {
+  await page.locator(q("video-input")).fill(id);
+  await page.locator(q("video-input")).press("Enter");
+}
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || (fs.existsSync("/usr/lib/chromium/chromium") ? "/usr/bin/chromium" : undefined), headless:true, args:["--no-sandbox"] });
+  try {
+    const page = await browser.newPage({viewport:{width:1280,height:720}});
+    page.on("pageerror", e => errorEvents.push(String(e)));
+    await page.addInitScript(() => {
+      window.tizen = {
+        ApplicationControl: function (operation, uri) { window.testHandoff = [operation, uri]; },
+        application: { launchAppControl: function (_a, _b, _ok, fail) { fail(); } }
+      };
+    });
+    await page.goto(index);
+    assert.ok(await page.locator(q("empty-state")).isVisible());
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), "BUTTON", "remote begins on a button rather than triggering keyboard");
+    await add(page, "https://www.youtube.com.evil.invalid/watch?v="+ID);
+    assert.match(await page.locator(q("status")).innerText(), /valid/i);
+    assert.equal(await page.locator("#saved-list li").count(), 0);
+    await add(page, ID);
+    assert.ok(await active(page, video(ID)), "Save starts focus on the new video");
+    await add(page, ID);
+    assert.equal(await page.locator("#saved-list li").count(), 1);
+    await page.keyboard.press("ArrowRight");
+    assert.ok(await active(page, "#saved-list li button:nth-child(2)"), "Right moves from video to Remove");
+    await page.keyboard.press("ArrowLeft");
+    assert.ok(await active(page, video(ID)), "Left moves from Remove back to video");
+    await page.keyboard.press("Enter");
+    assert.ok(await active(page, q("open-youtube")), "Enter selects and moves to playback handoff button");
+    assert.ok(await page.locator(q("player-frame")).isHidden(), "local app does not embed without HTTPS origin");
+    await page.keyboard.press("Enter");
+    assert.ok(await page.locator(q("fallback-dialog")).isVisible(), "simulated Tizen handoff failure opens fallback");
+    assert.ok(await active(page, q("close-fallback")));
+    assert.deepEqual(await page.evaluate(() => window.testHandoff), ["http://tizen.org/appcontrol/operation/view","https://www.youtube.com/watch?v="+ID]);
+    assert.equal(await back(page), true);
+    assert.ok(await page.locator(q("fallback-dialog")).isHidden());
+    assert.ok(await active(page, q("open-youtube")));
+    assert.equal(await back(page), true);
+    assert.ok(await active(page, video(ID)), "Back closes selection and restores originating focus");
+    await page.locator(q("video-input")).focus();
+    assert.equal(await back(page), true);
+    assert.ok(await active(page, "#video-form button"), "Back exits text entry to Save");
+    await add(page, OTHER);
+    for (let i=0; i<12; i++) await add(page, "QA00000000"+i.toString(16));
+    assert.equal(await page.locator("#saved-list li").count(), 14);
+    await page.locator("#saved-list li:first-child button:first-child").focus();
+    for (let i=0; i<9; i++) await page.keyboard.press("ArrowDown");
+    assert.ok(await page.evaluate(() => document.querySelector("#saved-list").scrollTop > 0), "D-pad scrolls long list");
+    assert.ok(await page.evaluate(() => document.querySelector("#saved-list").contains(document.activeElement)));
+    await page.reload();
+    assert.equal(await page.locator("#saved-list li").count(), 14);
+    await page.locator('[aria-label="Remove saved video '+OTHER+'"]').click();
+    assert.equal(await page.locator(video(OTHER)).count(), 0);
+    await page.reload();
+    assert.equal(await page.locator("#saved-list li").count(), 13);
+    assert.deepEqual(errorEvents, []);
+    console.log("Chromium remote/Back, focus, offline library, scroll, and handoff fallback tests passed.");
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exitCode=1; });
