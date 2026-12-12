@@ -1,6 +1,6 @@
 # MobTube: 100-feature development roadmap
 
-MobTube is a standalone Android phone client built around the existing SmartTube playback and catalogue interfaces. Prioritize one-handed portrait use and an intentional landscape layout. Do not modify VeyTube TV, promise upstream media availability, or mark unverified features complete.
+MobTube is a standalone custom YouTube client built around existing SmartTube playback and catalogue interfaces. Phone and Android TV use the same screens and styling with adaptive scaling, touch vs D-pad, and separate packages. Phone is the first release gate. After that, reuse the same surface on TV; don't change VeyTube TV or mark unverified features complete. [Client and compatibility design](docs/ADAPTIVE_CLIENT.md).
 
 ## Unattended execution and first milestone
 
@@ -11,7 +11,7 @@ MobTube is a standalone Android phone client built around the existing SmartTube
 
 ## A. First usable APK and mobile foundation
 
-1. **Standalone app identity.** Use a distinct MobTube launcher entry, application ID, icon and install channel. Accept when MobTube and the TV app coexist without sharing preferences, replacing one another, or using the same update channel.
+1. **Standalone app identity.** Use a distinct MobTube launcher entry, application ID, icon and install channel. Accept when MobTube Phone, MobTube TV and VeyTube can coexist without replacing one another or sharing an update channel.
 2. **Pinned upstream and provenance.** Document exact source and submodule revisions, licences and fork-only changes; fail builds on unexpected revision changes. Accept when a clean checkout rebuilds from the documented source without unpublished dependencies.
 3. **Cloud build.** Provide a reproducible Gradle task and a CI build which names app and test APKs distinctly. Accept when a clean run produces the app APK, a checksum and a clear failure if the output is missing.
 4. **Honest install and launch.** Start at the mobile home screen from the Android launcher and after a cold process start, without requiring TV hardware or remote setup. Accept when a clean handset emulator can launch the exact packaged artifact twice without crashing.
