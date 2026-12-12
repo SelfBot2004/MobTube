@@ -31,3 +31,20 @@ if "        stmobile {" not in src:
     src = src.replace('def project = "SmartTube"', 'def project = variant.flavorName == "stmobile" ? "MobTube" : "SmartTube"')
     gradle.write_text(src)
 shutil.copytree(ROOT / "mobtube" / "overlay", app, dirs_exist_ok=True)
+
+# Debug-only observability for the actual rendering event. No URLs or account data are logged.
+fragment = app / "src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/playback/PlaybackFragment.java"
+needle = "        mExoPlayerController.setPlayer(mPlayer);"
+source = fragment.read_text()
+if "MobTubePlaybackQa" not in source:
+    if source.count(needle) != 1:
+        raise SystemExit("Unexpected playback initializer layout")
+    fragment.write_text(source.replace(needle, needle + """
+        if (com.liskovsoft.smartyoutubetv2.tv.BuildConfig.DEBUG
+                && "stmobile".equals(com.liskovsoft.smartyoutubetv2.tv.BuildConfig.FLAVOR)) {
+            mPlayer.addVideoListener(new com.google.android.exoplayer2.video.VideoListener() {
+                @Override public void onRenderedFirstFrame() {
+                    android.util.Log.i("MobTubePlaybackQa", "FIRST_FRAME");
+                }
+            });
+        }""", 1))

@@ -4,10 +4,11 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.Configuration;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -32,30 +33,49 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import io.reactivex.Observable;
 import io.reactivex.android.schedulers.AndroidSchedulers;
-import io.reactivex.disposables.Disposable;
+import io.reactivex.disposables.SerialDisposable;
 
 public final class MobileActivity extends Activity {
     private static final int BG = 0xFF101119, SURFACE = 0xFF1B1E2B, SUBTLE = 0xFFADB4C6;
     private static final int INK = 0xFFF4F2F6, ACCENT = 0xFFFF827C, ACTIVE = 0xFF39272F;
+    private static final int EDGE = 0xFF34394A, TOUCH = 0x26FFFFFF;
     private enum Page { HOME, SEARCH, SAVED, RECENT }
     private Page page = Page.HOME;
     private String query = "";
+    private String draft = "";
+    private int draftSelection = -1;
     private EditText search;
     private LinearLayout shell, nav, feed;
     private TextView title, caption;
     private ScrollView scroll;
     private ProgressBar busy;
-    private Disposable request;
+    private static final int HOME_LIMIT = 24;
+    private static final int SEARCH_LIMIT = 70;
+    private FeedRequest discovery;
+
+    private static final class FeedRequest {
+        final boolean search;
+        final String query;
+        final DiscoveryBatch<Video> batch;
+        final SerialDisposable phase = new SerialDisposable();
+
+        FeedRequest(boolean search, String query) {
+            this.search = search;
+            this.query = query;
+            batch = new DiscoveryBatch<>(search ? SEARCH_LIMIT : HOME_LIMIT, video -> video.videoId);
+        }
+    }
+
+    private void cancelDiscovery() {
+        FeedRequest previous = discovery;
+        discovery = null;
+        if (previous != null) previous.phase.dispose();
+    }
     private SharedPreferences library;
     private int restoreY;
 
@@ -68,6 +88,8 @@ public final class MobileActivity extends Activity {
         if (state != null) {
             page = Page.valueOf(state.getString("page", "HOME"));
             query = state.getString("query", "");
+            draft = state.getString("draft", query);
+            draftSelection = state.getInt("draftSelection", -1);
             restoreY = state.getInt("scroll");
         }
         buildUi();
@@ -89,7 +111,8 @@ public final class MobileActivity extends Activity {
     }
 
     private void buildUi() {
-        boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        // Use available window width: a landscape split-screen pane can still be narrow.
+        boolean wide = getResources().getConfiguration().screenWidthDp >= 600;
         shell = col();
         shell.setBackgroundColor(BG);
         shell.setFocusableInTouchMode(true);
@@ -105,8 +128,11 @@ public final class MobileActivity extends Activity {
         header.addView(wordmark);
         if (wide) header.addView(searchBox(), new LinearLayout.LayoutParams(0, dp(54), 1f));
         else {
-            TextView spacer = label("  MOBILE", 11, SUBTLE, true);
-            spacer.setLetterSpacing(.18f); header.addView(spacer);
+            TextView badge = label("MOBILE", 10, ACCENT, true);
+            badge.setLetterSpacing(.14f);
+            badge.setPadding(dp(8), dp(4), dp(8), dp(4));
+            badge.setBackground(round(ACTIVE, 8));
+            header.addView(badge);
         }
         shell.addView(header, new LinearLayout.LayoutParams(-1, dp(64)));
         if (!wide) {
@@ -121,17 +147,25 @@ public final class MobileActivity extends Activity {
         nav = wide ? col() : row();
         nav.setBackgroundColor(BG);
         nav.setPadding(dp(8), dp(4), dp(8), dp(4));
-        if (wide) content.addView(nav, new LinearLayout.LayoutParams(dp(132), -1));
+        if (wide) {
+            // The keyboard can leave a very short landscape viewport; keep all tabs reachable.
+            ScrollView rail = new ScrollView(this);
+            rail.setFillViewport(true);
+            rail.addView(nav, new ScrollView.LayoutParams(-1, -2));
+            content.addView(rail, new LinearLayout.LayoutParams(dp(132), -1));
+        }
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         LinearLayout surface = col();
-        surface.setPadding(dp(16), dp(10), dp(16), dp(14));
+        surface.setPadding(dp(16), dp(14), dp(16), dp(16));
         scroll.addView(surface, new ScrollView.LayoutParams(-1, -2));
-        title = label("", 24, INK, true); surface.addView(title);
+        title = label("", 26, INK, true);
+        if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+        surface.addView(title);
         caption = label("", 13, SUBTLE, false);
-        caption.setPadding(0, dp(3), 0, dp(12)); surface.addView(caption);
+        caption.setPadding(0, dp(4), 0, dp(16)); surface.addView(caption);
         busy = new ProgressBar(this);
         LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(dp(32), dp(32));
         progressLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -149,7 +183,7 @@ public final class MobileActivity extends Activity {
         LinearLayout line = row();
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setPadding(dp(10), 0, dp(4), 0);
-        line.setBackground(round(SURFACE, 16));
+        line.setBackground(outline(SURFACE, 16));
         search = new EditText(this);
         search.setSingleLine(true);
         search.setTextColor(INK);
@@ -161,17 +195,18 @@ public final class MobileActivity extends Activity {
         search.setContentDescription("Search videos");
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        search.setText(query);
+        search.setText(draft);
+        search.setSelection(draftSelection < 0 ? draft.length() : Math.min(draftSelection, draft.length()));
         search.setOnEditorActionListener((v, action, e) -> {
             if (action != EditorInfo.IME_ACTION_SEARCH && (e == null || e.getKeyCode() != android.view.KeyEvent.KEYCODE_ENTER)) return false;
             if (e == null || e.getAction() == android.view.KeyEvent.ACTION_DOWN) go();
             return true;
         });
         line.addView(search, new LinearLayout.LayoutParams(0, -1, 1f));
-        TextView send = button("Go", ACTIVE, ACCENT);
+        TextView send = button("Search", ACTIVE, ACCENT);
         send.setContentDescription("Submit search");
         send.setOnClickListener(v -> go());
-        line.addView(send, new LinearLayout.LayoutParams(dp(56), dp(48)));
+        line.addView(send, new LinearLayout.LayoutParams(dp(68), dp(48)));
         return line;
     }
 
@@ -215,7 +250,7 @@ public final class MobileActivity extends Activity {
     }
 
     private void load(boolean retry) {
-        if (request != null) request.dispose();
+        cancelDiscovery();
         navButtons();
         feed.removeAllViews();
         busy.setVisibility(View.GONE);
@@ -229,45 +264,101 @@ public final class MobileActivity extends Activity {
             return;
         }
         boolean searching = page == Page.SEARCH;
-        title.setText(searching ? "Search results" : "For you");
-        caption.setText(searching ? query : "Discover something worth watching");
+        FeedRequest active = new FeedRequest(searching, query);
+        discovery = active;
+        title.setText(searching ? "Search results" : "Home");
+        caption.setText(searching ? active.query : "Discover something worth watching");
         busy.setVisibility(View.VISIBLE);
-        Observable<List<MediaGroup>> jobs = Observable.defer(() -> {
+        startDiscovery(active, false);
+    }
+
+    private void startDiscovery(FeedRequest active, boolean trending) {
+        // Replace the phase before subscribing: an empty or failed source may switch synchronously.
+        SerialDisposable call = new SerialDisposable();
+        if (!active.phase.set(call)) return;
+        if (trending) {
+            title.setText("Trending");
+            caption.setText("Home is unavailable. Browse trending videos instead.");
+        }
+        Observable<List<MediaGroup>> source = Observable.defer(() -> {
             ContentService svc = YouTubeServiceManager.instance().getContentService();
-            return searching ? svc.getSearchObserve(query) : svc.getHomeObserve();
+            if (active.search) return svc.getSearchObserve(active.query);
+            return trending ? svc.getTrendingObserve() : svc.getHomeObserve();
         });
-        if (!searching) jobs = jobs.onErrorResumeNext((Throwable ex) -> YouTubeServiceManager.instance().getContentService().getTrendingObserve());
-        request = jobs.timeout(22, TimeUnit.SECONDS).observeOn(AndroidSchedulers.mainThread()).subscribe(groups -> {
-            LinkedHashMap<String, Video> unique = new LinkedHashMap<>();
-            for (MediaGroup group : groups) {
-                if (group == null || group.getMediaItems() == null) continue;
-                for (MediaItem item : group.getMediaItems()) {
-                    if (item == null) continue;
-                    Video video = Video.from(item);
-                    if (WatchLink.validId(video.videoId)) unique.putIfAbsent(video.videoId, video);
-                    if (unique.size() >= 70) break;
+        int timeout = active.search ? 22 : trending ? 8 : 13;
+        call.set(source.timeout(timeout, TimeUnit.SECONDS).observeOn(AndroidSchedulers.mainThread())
+            .subscribe(groups -> {
+                if (discovery != active || call.isDisposed()) return;
+                int before = active.batch.size();
+                for (MediaGroup group : groups) {
+                    if (group == null || group.getMediaItems() == null) continue;
+                    for (MediaItem item : group.getMediaItems()) {
+                        if (item != null) active.batch.add(Video.from(item));
+                        if (active.batch.isFull()) break;
+                    }
+                    if (active.batch.isFull()) break;
                 }
-                if (unique.size() >= 70) break;
+                if (active.batch.size() != before) {
+                    busy.setVisibility(View.GONE);
+                    appendDiscoveryCards(active, before);
+                }
+                if (active.batch.isFull()) call.dispose();
+            }, ex -> finishDiscovery(active, call, trending, true),
+               () -> finishDiscovery(active, call, trending, false)));
+    }
+
+    private void finishDiscovery(FeedRequest active, SerialDisposable call, boolean trending, boolean failed) {
+        if (discovery != active || call.isDisposed()) return;
+        if (active.batch.size() > 0) {
+            if (failed) caption.setText(active.search ? active.query : trending
+                    ? "Showing the trending videos we could load." : "Showing the Home videos we could load.");
+            return;
+        }
+        if (!active.search && !trending) {
+            startDiscovery(active, true);
+            return;
+        }
+        busy.setVisibility(View.GONE);
+        if (failed) {
+            showMessage(active.search ? "Search couldn’t load" : "Trending couldn’t load",
+                    "Check your connection and try again.", true);
+        } else {
+            showMessage(active.search ? "No matching videos" : "No trending videos loaded",
+                    active.search ? "Try a different title or creator." : "Search for a video or try again.", !active.search);
+        }
+    }
+
+    private void appendDiscoveryCards(FeedRequest active, int from) {
+        List<Video> videos = active.batch.snapshot();
+        boolean wide = nav.getOrientation() == LinearLayout.VERTICAL;
+        for (int i = from; i < videos.size(); i++) {
+            if (!wide) {
+                addCard(feed, videos.get(i), false);
+            } else if (i % 2 == 0) {
+                LinearLayout pair = row();
+                addCard(pair, videos.get(i), true);
+                pair.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+                feed.addView(pair, new LinearLayout.LayoutParams(-1, -2));
+            } else {
+                LinearLayout pair = (LinearLayout) feed.getChildAt(feed.getChildCount() - 1);
+                pair.removeViewAt(1); // Fill the spacer without recreating the earlier card.
+                addCard(pair, videos.get(i), true);
             }
-            busy.setVisibility(View.GONE);
-            feed.removeAllViews();
-            if (unique.isEmpty()) showMessage(searching ? "No matching videos" : "No recommendations loaded", searching ? "Try a different title or creator." : "Search for a video or try refreshing.", !searching);
-            else render(new ArrayList<>(unique.values()));
-        }, ex -> {
-            busy.setVisibility(View.GONE);
-            feed.removeAllViews();
-            showMessage(searching ? "Search couldn’t load" : "Home couldn’t load", "Check your connection and try again.", true);
-        }, () -> {
-            if (busy.getVisibility() == View.VISIBLE) {
-                busy.setVisibility(View.GONE);
-                showMessage("No videos returned", "Try refreshing or searching for a video.", true);
-            }
-        });
+        }
+        if (restoreY > 0) {
+            final int y = restoreY;
+            scroll.post(() -> {
+                if (discovery == active && !active.phase.isDisposed() && restoreY == y) {
+                    scroll.scrollTo(0, y);
+                    if (scroll.getScrollY() >= y) restoreY = 0;
+                }
+            });
+        }
     }
 
     private void showMessage(String heading, String detail, boolean retry) {
         LinearLayout panel = col();
-        panel.setBackground(round(SURFACE, 16));
+        panel.setBackground(outline(SURFACE, 16));
         panel.setPadding(dp(16), dp(16), dp(16), dp(16));
         panel.addView(label(heading, 18, INK, true));
         TextView body = label(detail, 14, SUBTLE, false);
@@ -296,13 +387,13 @@ public final class MobileActivity extends Activity {
 
     private void addCard(LinearLayout parent, Video video, boolean wide) {
         LinearLayout card = col();
-        card.setBackground(round(SURFACE, 16));
+        card.setBackground(outline(SURFACE, 16));
         card.setClipToOutline(true);
         card.setFocusable(true);
         card.setClickable(true);
-        card.setForeground(getDrawable(android.R.drawable.list_selector_background));
+        card.setForeground(touchFeedback(16));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(wide ? 0 : -1, -2, wide ? 1f : 0f);
-        cardLp.setMargins(0, 0, wide ? dp(9) : 0, dp(12));
+        cardLp.setMargins(0, 0, wide ? dp(10) : 0, dp(14));
         parent.addView(card, cardLp);
         ImageView thumbnail = new ImageView(this) {
             @Override protected void onMeasure(int w, int h) {
@@ -311,6 +402,7 @@ public final class MobileActivity extends Activity {
             }
         };
         thumbnail.setBackgroundColor(0xFF292C39);
+        thumbnail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
         card.addView(thumbnail, new LinearLayout.LayoutParams(-1, -2));
         String url = video.getCardImageUrl();
@@ -318,16 +410,18 @@ public final class MobileActivity extends Activity {
         String name = TextUtils.isEmpty(video.title) ? "YouTube video" : video.title;
         TextView text = label(name, 16, INK, true);
         text.setMaxLines(2); text.setEllipsize(TextUtils.TruncateAt.END);
-        text.setPadding(dp(12), dp(9), dp(12), dp(5));
+        text.setPadding(dp(12), dp(11), dp(12), dp(7));
+        text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         card.addView(text);
         String meta = video.secondTitle == null ? "" : video.secondTitle.toString();
         if (!meta.isEmpty()) {
             TextView by = label(meta, 12, SUBTLE, false);
             by.setMaxLines(1); by.setEllipsize(TextUtils.TruncateAt.END);
-            by.setPadding(dp(12), 0, dp(12), dp(10));
+            by.setPadding(dp(12), 0, dp(12), dp(11));
+            by.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             card.addView(by);
         }
-        card.setContentDescription(name);
+        card.setContentDescription(meta.isEmpty() ? name : name + ", " + meta);
         card.setOnClickListener(v -> play(video));
         card.setOnLongClickListener(v -> {
             boolean saved = local("saved").stream().anyMatch(i -> video.videoId.equals(i.videoId));
@@ -352,38 +446,34 @@ public final class MobileActivity extends Activity {
         if (page == Page.RECENT && feed != null) load(false);
     }
 
+    private List<MobileLibraryRecords.Entry> localEntries(String key) {
+        try {
+            return MobileLibraryRecords.decode(library.getString(key, "[]"));
+        } catch (ClassCastException ignored) {
+            // A preference saved with the wrong type affects only this list.
+            return new ArrayList<>();
+        }
+    }
+
     private List<Video> local(String key) {
         List<Video> list = new ArrayList<>();
-        try {
-            JSONArray data = new JSONArray(library.getString(key, "[]"));
-            for (int i = 0; i < data.length(); i++) {
-                JSONObject obj = data.optJSONObject(i);
-                if (obj == null || !WatchLink.validId(obj.optString("id"))) continue;
-                Video video = Video.from(obj.optString("id"));
-                video.title = obj.optString("title");
-                video.secondTitle = obj.optString("meta");
-                video.cardImageUrl = obj.optString("image");
-                list.add(video);
-            }
-        } catch (JSONException ignored) {}
+        for (MobileLibraryRecords.Entry entry : localEntries(key)) {
+            Video video = Video.from(entry.id);
+            video.title = entry.title;
+            video.secondTitle = entry.meta;
+            video.cardImageUrl = MobileLibraryRecords.thumbnail(entry.id);
+            list.add(video);
+        }
         return list;
     }
 
     private void remember(String key, Video video, boolean remove) {
-        List<Video> items = local(key);
-        items.removeIf(i -> video.videoId.equals(i.videoId));
-        if (!remove) items.add(0, video);
-        JSONArray data = new JSONArray();
-        for (int i = 0; i < Math.min(items.size(), 80); i++) {
-            Video item = items.get(i);
-            try {
-                JSONObject json = new JSONObject().put("id", item.videoId)
-                    .put("title", item.title).put("meta", item.secondTitle == null ? "" : item.secondTitle.toString())
-                    .put("image", item.getCardImageUrl());
-                data.put(json);
-            } catch (JSONException ignored) {}
-        }
-        library.edit().putString(key, data.toString()).apply();
+        if (!WatchLink.validId(video.videoId)) return;
+        List<MobileLibraryRecords.Entry> items = localEntries(key);
+        MobileLibraryRecords.Entry incoming = new MobileLibraryRecords.Entry(video.videoId, video.title,
+            video.secondTitle == null ? null : video.secondTitle.toString());
+        MobileLibraryRecords.remember(items, incoming, remove);
+        library.edit().putString(key, MobileLibraryRecords.encode(items)).apply();
     }
 
     @Override public void onBackPressed() {
@@ -395,11 +485,13 @@ public final class MobileActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putString("page", page.name());
         state.putString("query", query);
+        state.putString("draft", search.getText().toString());
+        state.putInt("draftSelection", search.getSelectionEnd());
         state.putInt("scroll", scroll.getScrollY());
     }
 
     @Override protected void onDestroy() {
-        if (request != null) request.dispose();
+        cancelDiscovery();
         super.onDestroy();
     }
 
@@ -408,6 +500,14 @@ public final class MobileActivity extends Activity {
     private LinearLayout row() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.HORIZONTAL); return l; }
     private GradientDrawable round(int colour, int corner) {
         GradientDrawable bg = new GradientDrawable(); bg.setColor(colour); bg.setCornerRadius(dp(corner)); return bg;
+    }
+    private GradientDrawable outline(int colour, int corner) {
+        GradientDrawable shape = round(colour, corner);
+        shape.setStroke(dp(1), EDGE);
+        return shape;
+    }
+    private RippleDrawable touchFeedback(int corner) {
+        return new RippleDrawable(ColorStateList.valueOf(TOUCH), null, round(Color.WHITE, corner));
     }
     private TextView label(String value, int size, int color, boolean bold) {
         TextView v = new TextView(this); v.setText(value); v.setTextSize(size); v.setTextColor(color);
@@ -418,7 +518,7 @@ public final class MobileActivity extends Activity {
         TextView v = label(value, 14, fg, true);
         v.setGravity(Gravity.CENTER);
         v.setBackground(round(bg, 13));
-        v.setForeground(getDrawable(android.R.drawable.list_selector_background));
+        v.setForeground(touchFeedback(13));
         v.setFocusable(true);
         return v;
     }

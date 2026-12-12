@@ -2,6 +2,7 @@ name: MobTube mobile QA
 
 on:
   push:
+    branches: [main]
     paths:
       - ".github/workflows/mobile-ci.yml"
       - "mobtube/**"
@@ -132,7 +133,7 @@ jobs:
           emulator-boot-timeout: 360
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash scripts/smoke-mobile.sh
+          script: bash scripts/smoke-mobile.sh && bash scripts/require-live-frame.sh
 
       - name: Upload phone smoke logs and screenshots
         if: always()
@@ -144,10 +145,10 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
-      - name: Upload emulator-smoked ARM64 debug APK
+      - name: Upload first-frame-checked ARM64 debug APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: MobTube-arm64-debug-emulator-smoked
+          name: MobTube-arm64-debug-first-frame-checked
           path: .mobile-qa/install/*
           if-no-files-found: error
           include-hidden-files: true

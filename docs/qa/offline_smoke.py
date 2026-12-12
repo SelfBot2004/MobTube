@@ -10,6 +10,7 @@ PKG = "com.selfbot2004.mobtube"
 COMP = PKG + "/com.liskovsoft.smartyoutubetv2.tv.mobile.MobileActivity"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("serial", help="dedicated Android emulator serial, e.g. emulator-5554")
+parser.add_argument("--online-qa", action="store_true", help="also verify Search recovery after restoring working Internet")
 args = parser.parse_args()
 
 def adb(*cmd):
@@ -40,6 +41,29 @@ def tap(label):
     l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
     adb("shell", "input", "tap", str((l+r)//2), str((t+b)//2))
 
+def search(query):
+    tap("Search videos")
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    # Batch deletion into one adb call; preceding test probes are short and single-line.
+    adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 100))
+    adb("shell", "input", "text", query.replace(" ", "%s"))
+    tap("Submit search")
+
+def stay_saved(seconds=25):
+    # Hold the observation window past the app's 22-second Rx request timeout.
+    # A late response must not replace the saved library or show Search's Retry.
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        assert top_mobile(), "MobileActivity exited during cancelled-search watch"
+        assert seen("Long-press a video to save or remove it."), "Saved disappeared during cancelled-search watch"
+        assert not seen("Search couldn’t load", "Search results", "Try again"), "Prior request overwrote Saved"
+        time.sleep(1)
+    print("PASS: cancelled search did not overwrite Saved", flush=True)
+
+def restore_network():
+    adb("shell", "svc", "wifi", "enable" if prior["wifi_on"] == "1" else "disable")
+    adb("shell", "svc", "data", "enable" if prior["mobile_data"] == "1" else "disable")
+
 def top_mobile():
     return any(PKG in l and "MobileActivity" in l for l in adb("shell", "dumpsys", "activity", "activities").splitlines()
                if re.search(r"topResumedActivity|mResumedActivity", l))
@@ -62,15 +86,32 @@ try:
     adb("shell", "svc", "wifi", "disable")
     adb("shell", "svc", "data", "disable")
     cold_start()
-    tap("Search videos")
-    adb("shell", "input", "text", f"MobTubeOfflineProbe{int(time.time())}")
-    tap("Submit search")
+    search(f"MobTubeOfflineProbe{int(time.time())}")
     wait_for(lambda: seen("Search couldn’t load"), "offline search fails with bounded, meaningful error")
     wait_for(lambda: seen("Try again"), "offline search offers Retry")
     tap("Saved")
     wait_for(lambda: seen("Nothing saved yet") or seen("Long-press a video to save or remove it."), "Saved is accessible offline")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     wait_for(lambda: seen("For you"), "Back restores Home while offline")
+    search(f"MobTubeCancelledProbe{int(time.time())}")
+    tap("Saved")
+    stay_saved()
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    if args.online_qa:
+        search("Big Buck Bunny")
+        wait_for(lambda: seen("Search couldn’t load"), "known public title fails cleanly while offline")
+        restore_network()
+        # Validated network may take a few seconds after enabling Wi-Fi/data.
+        wait_for(lambda: any("VALIDATED" in line and ("WIFI" in line or "CELLULAR" in line or "ETHERNET" in line)
+                             for line in adb("shell", "dumpsys", "connectivity").splitlines()),
+                 "emulator network validated after restoration")
+        tap("Try again")
+        wait_for(lambda: any(n.get("class") == "android.widget.LinearLayout" and
+                             n.get("clickable") == "true" and n.get("package") == PKG and
+                             "big buck bunny" in (n.get("content-desc") or "").casefold()
+                             for n in dump()),
+                 "same original query returns a tappable video after network recovery", seconds=60)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
     cold_start()
     adb("shell", "am", "start", "-W", "-n", COMP, "-a", "android.intent.action.SEND", "-t", "text/plain",
         "--es", "android.intent.extra.TEXT", "https://example.invalid/watch?v=aqz-KE-bpKQ")
@@ -79,6 +120,5 @@ try:
     assert f"Process: {PKG}" not in crash, crash
     print("PASS: no MobTube fatal crash during test\nNOTE: offline smoke is not live search / playback proof.")
 finally:
-    adb("shell", "svc", "wifi", "enable" if prior["wifi_on"] == "1" else "disable")
-    adb("shell", "svc", "data", "enable" if prior["mobile_data"] == "1" else "disable")
+    restore_network()
     adb("shell", "rm", "-f", "/data/local/tmp/mobtube-offline.xml")
