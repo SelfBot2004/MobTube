@@ -10,7 +10,7 @@ evidence=.mobile-qa/evidence
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$evidence"
 if [[ "$mode" == search || "$mode" == both ]]; then
-    timeout 220s python3 "$script_dir/live_search_smoke.py" "$serial" --evidence "$evidence" | tee "$evidence/live-search.log"
+    timeout 270s python3 "$script_dir/live_search_smoke.py" "$serial" --evidence "$evidence" | tee "$evidence/live-search.log"
 fi
 if [[ "$mode" == offline || "$mode" == both ]]; then
     # Don't externally SIGTERM the fault test mid-toggle. Its individual adb calls and polls have deadlines,
