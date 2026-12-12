@@ -1,6 +1,6 @@
 # MobTube build and QA status
 
-**Cutoff:** 19:30 UK time on 12 December 2026. First deliverable is a verified Android phone APK, not completion of all 100 features.
+**Cutoff:** 19:30 UK time on 12 December 2026. First deliverable is a verified phone APK. After the phone gate, MobTube TV gets the same UI at TV scale with D-pad navigation. It does not replace the existing VeyTube TV build.
 
 | Gate | State |
 | --- | --- |
@@ -11,6 +11,9 @@
 | Android 34 emulator with phone-shaped screen, cutout and three buttons | In progress in run 48988078295 |
 | Live search and real video first frame, pause/seek/return | Pending |
 | Real Galaxy A15 5G and Samsung system UI | Not verified remotely |
+| MobTube Android TV build, same UI and remote input | Design specified; not built or verified |
+
+[Adaptive client and Android TV acceptance](docs/ADAPTIVE_CLIENT.md)
 
 Do not call player entry a successful playback. Keep the first stable APK separately from experimental feature batches. Add a batch only after the previous one passes; if a regression cannot be resolved promptly, revert the offending batch.
 
