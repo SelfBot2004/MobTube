@@ -1,6 +1,6 @@
 # MobTube build and QA status
 
-**Progress checkpoint:** 18:00 UK. **Development cutoff:** 21:30 UK on 12 December 2026. First deliverable is a verified phone APK. After the phone gate, MobTube TV gets the same UI at TV scale with D-pad navigation. It does not replace the existing VeyTube TV build.
+**19:00 UK checkpoint, 12 December 2026.** The next combined status checkpoint is 21:30 UK; development may continue afterward. The phone release gate is a verified Android APK. Android TV/Google TV is a later adaptive Android build; Dad’s Samsung Tizen build is a separate package and branch.
 
 | Gate | State |
 | --- | --- |
@@ -11,7 +11,8 @@
 | Android 34 emulator with phone-shaped screen, cutout and three buttons | Passed on f4a2fe0 in run 48989712024: install, portrait/landscape/return, Saved, share link opens player, and Back |
 | Candidate phone UI, cutout, and three-button navigation | Passed on `5514c28`: portrait and landscape, controls clear of system bars, five controls at least 48 dp. |
 | Public video first frame | Failed on candidate `5514c28`: player opened; no frame within 60 seconds. Home and Trending did not load. Cause not established. |
-| Search results and playback advance/pause/seek/return | Not verified on live content. APK upload was skipped. |
+| Live search, route and return | Passed for live Blender results in run 49009122547; the direct playback gate still failed. |
+| Live first frame from either entry point | Not observed via a search result or direct link in run 49010556419. Position advance, pause and seek are not verified. No release APK. |
 | Real Galaxy A15 5G and Samsung system UI | Not verified remotely |
 | MobTube Android TV build, same UI and remote input | Design specified; not built or verified |
 
@@ -25,4 +26,4 @@ Do not call player entry a successful playback. Keep the first stable APK separa
 
 **16:30 UK:** candidate `0ef0f53` built again, but live video did not render. Test gate withheld the APK. [Latest emulator run](https://github.com/SelfBot2004/MobTube/actions/runs/48997008481).
 
-**Next candidate:** [run 48998345540](https://github.com/SelfBot2004/MobTube/actions/runs/48998345540) checks offline recovery, live search, result-to-player routing, Back and live first frame independently. Fixed-label diagnostics now distinguish player binding from format retrieval without logging URLs or credentials.
+**19:00 UK:** [candidate `a16c874`, run 49010556419](https://github.com/SelfBot2004/MobTube/actions/runs/49010556419) passed offline recovery, found a real Blender search result, and opened the player from that result. Neither that entry point nor the direct-link check produced a frame. The redacted artifact counted one player error without stage or typed error markers, so the cause is still unknown. No physical device was tested.
