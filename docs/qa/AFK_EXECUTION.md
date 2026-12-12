@@ -15,7 +15,7 @@
 
 ## Two active tasks
 
-Two active tasks only: (1) working build and QA, staffed by Build/Release, Player and Regression; (2) shared UI and UX quality, staffed by the dedicated Phone/TV Layout reviewer, Home/Search and Saved/Recent. The six roles are ownership lanes, not six concurrent priorities. Move an available agent to a fallback within its task, or have another agent review the blocked step before continuing; keep at most two active tasks. After the phone gate, replace a finished task with Android TV parity when appropriate instead of adding a third task.
+Split the six specific assignments across two tasks: **Working build**: (1) playback and control testing; (2) regression and bug reproduction; (3) engine/build integration and fixes. **Shared UI**: (4) dedicated UI/accessibility and both device layouts; (5) search/feed/Saved/Recent behaviour; (6) performance and efficiency (startup, list work, thumbnail memory and network requests). Switch within these two outcomes as needed. Keep one owner per file, pair on blockers, and don't start a third priority.
 
 ## Transfer rules
 
