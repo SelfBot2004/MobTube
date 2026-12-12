@@ -115,13 +115,27 @@ def main():
         assert result and result[0] == "PASS", f"No live tappable result: {result!r}"
         card = result[1]
         print(f"LIVE_SEARCH_PASS: {card.get('content-desc')!r}", flush=True)
+        adb("logcat", "-c")
         tap(card)
         wait_resumed(PLAYER, "search-route.txt")
         print("SEARCH_RESULT_ROUTE_PASS: tapped result opened the MobTube player activity.", flush=True)
+        deadline = time.monotonic() + 40
+        frame = False
+        while time.monotonic() < deadline:
+            pid = adb("shell", "pidof", "-s", PKG).strip()
+            if pid.isdecimal():
+                lines = adb("logcat", "-d", "--pid=" + pid, "-v", "brief", "-s", "MobTubePlaybackQa:I", "*:S")
+                frame = bool(re.search(r"MobTubePlaybackQa[^\n]*:\s*FIRST_FRAME\s*$", lines, re.MULTILINE))
+                if frame:
+                    break
+            time.sleep(1)
+        (a.evidence / "search-first-frame.txt").write_text("rendered\n" if frame else "not-observed\n")
+        print("SEARCH_FIRST_FRAME_PASS" if frame else "SEARCH_FIRST_FRAME_NOT_OBSERVED", flush=True)
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_resumed(COMP, "search-route-back.txt")
         assert poll(lambda nodes: matching_card(nodes) if any(n.get("text") == "Search results" and n.get("package") == PKG for n in nodes) else None, seconds=25), "Back did not restore the matching search result"
-        print("SEARCH_RESULT_BACK_PASS: matching result restored. FIRST_FRAME was not measured.", flush=True)
+        print("SEARCH_RESULT_BACK_PASS: matching result restored.", flush=True)
+        assert frame, "No first video frame after opening the actual Search result"
     finally:
         adb("shell", "rm", "-f", REMOTE)
 
