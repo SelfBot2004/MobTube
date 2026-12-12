@@ -31,6 +31,10 @@ patterns = {
 }
 for name, pattern in patterns.items():
     print(f"{name}={len(re.findall(pattern, logs, re.IGNORECASE))}")
+from collections import Counter
+reasons = Counter(re.findall(r"MobTubePlaybackQa[ \t]*\([^)\n]*\)[ \t]*:[ \t]*PLAYER_ERROR type=(SOURCE|RENDERER|UNEXPECTED|REMOTE|OOM|OTHER) category=(DNS|TLS|TIMEOUT|HTTP_STATUS|HTTP_IO|FORMAT|LIVE_WINDOW|CODEC|OTHER)[ \t]*$", logs, re.MULTILINE))
+for (kind, category), count in sorted(reasons.items()):
+    print(f"player_error_{kind}_{category}={count}")
 ' > "$evidence/live-frame-symptoms.txt" || true
     fi
     a shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" \

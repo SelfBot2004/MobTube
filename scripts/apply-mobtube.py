@@ -47,4 +47,34 @@ if "MobTubePlaybackQa" not in source:
                     android.util.Log.i("MobTubePlaybackQa", "FIRST_FRAME");
                 }
             });
+            mPlayer.addListener(new com.google.android.exoplayer2.Player.EventListener() {
+                @Override public void onPlayerError(com.google.android.exoplayer2.ExoPlaybackException error) {
+                    String type;
+                    switch (error.type) {
+                        case 0: type = "SOURCE"; break;
+                        case 1: type = "RENDERER"; break;
+                        case 2: type = "UNEXPECTED"; break;
+                        case 3: type = "REMOTE"; break;
+                        case 4: type = "OOM"; break;
+                        default: type = "OTHER";
+                    }
+                    String cause = "OTHER";
+                    Throwable current = error.getCause();
+                    for (int depth = 0; current != null && depth < 8; depth++, current = current.getCause()) {
+                        switch (current.getClass().getSimpleName()) {
+                            case "UnknownHostException": cause = "DNS"; break;
+                            case "SSLHandshakeException": case "CertPathValidatorException": cause = "TLS"; break;
+                            case "SocketTimeoutException": cause = "TIMEOUT"; break;
+                            case "InvalidResponseCodeException": cause = "HTTP_STATUS"; break;
+                            case "HttpDataSourceException": cause = "HTTP_IO"; break;
+                            case "UnrecognizedInputFormatException": case "ParserException": cause = "FORMAT"; break;
+                            case "BehindLiveWindowException": cause = "LIVE_WINDOW"; break;
+                            case "DecoderInitializationException": case "DecoderException": case "CodecException": cause = "CODEC"; break;
+                            default: continue;
+                        }
+                        if (!"HTTP_IO".equals(cause)) break;
+                    }
+                    android.util.Log.i("MobTubePlaybackQa", "PLAYER_ERROR type=" + type + " category=" + cause);
+                }
+            });
         }""", 1))
