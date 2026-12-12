@@ -87,6 +87,7 @@ jobs:
               exit 1
             fi
             "${aapt%/*}/apksigner" verify "$apk"
+            python3 scripts/check-playback-qa-dex.py "$apk"
             name="$(basename "$apk")"
             case "$name" in
               *_arm64-v8a.apk|*-arm64-v8a.apk) cp "$apk" .mobile-qa/install/MobTube-arm64-debug.apk ;;

@@ -32,6 +32,19 @@ if "        stmobile {" not in src:
     gradle.write_text(src)
 shutil.copytree(ROOT / "mobtube" / "overlay", app, dirs_exist_ok=True)
 
+# The Activity hook checks this exact APK and its log pipeline independently of Exo.
+playback_activity = app / "src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/playback/PlaybackActivity.java"
+activity_source = playback_activity.read_text()
+activity_anchor = "        super.onCreate(savedInstanceState);"
+if "STAGE ACTIVITY_ENTRY" not in activity_source:
+    assert activity_source.count(activity_anchor) == 1, "Unexpected playback activity layout"
+    playback_activity.write_text(activity_source.replace(activity_anchor, '''
+        if (com.liskovsoft.smartyoutubetv2.tv.BuildConfig.DEBUG
+                && "stmobile".equals(com.liskovsoft.smartyoutubetv2.tv.BuildConfig.FLAVOR)) {
+            android.util.Log.i("MobTubePlaybackQa", "STAGE ACTIVITY_ENTRY");
+        }
+''' + activity_anchor, 1))
+
 # Debug-only observability for the actual rendering event. No URLs or account data are logged.
 fragment = app / "src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/playback/PlaybackFragment.java"
 needle = "        mExoPlayerController.setPlayer(mPlayer);"

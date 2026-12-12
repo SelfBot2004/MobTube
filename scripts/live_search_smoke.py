@@ -121,14 +121,18 @@ def main():
         print("SEARCH_RESULT_ROUTE_PASS: tapped result opened the MobTube player activity.", flush=True)
         deadline = time.monotonic() + 40
         frame = False
+        activity_entry = False
         while time.monotonic() < deadline:
             pid = adb("shell", "pidof", "-s", PKG).strip()
             if pid.isdecimal():
-                lines = adb("logcat", "-d", "--pid=" + pid, "-v", "brief", "-s", "MobTubePlaybackQa:I", "*:S")
-                frame = bool(re.search(r"MobTubePlaybackQa[^\n]*:\s*FIRST_FRAME\s*$", lines, re.MULTILINE))
+                lines = adb("logcat", "-d", "--pid=" + pid, "-b", "main", "-v", "raw", "-s", "MobTubePlaybackQa:V", "*:S")
+                markers = {line.strip() for line in lines.splitlines()}
+                frame |= "FIRST_FRAME" in markers
+                activity_entry |= "STAGE ACTIVITY_ENTRY" in markers
                 if frame:
                     break
             time.sleep(1)
+        (a.evidence / "search-log-canary.txt").write_text("observed\n" if activity_entry else "not-observed\n")
         (a.evidence / "search-first-frame.txt").write_text("rendered\n" if frame else "not-observed\n")
         print("SEARCH_FIRST_FRAME_PASS" if frame else "SEARCH_FIRST_FRAME_NOT_OBSERVED", flush=True)
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
