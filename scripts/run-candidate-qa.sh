@@ -14,5 +14,7 @@ MOBTUBE_NETWORK_QA=search bash scripts/network-gates.sh
 search=$?
 bash scripts/require-live-frame.sh
 frame=$?
+# Diagnostic only: a local render must never stand in for live playback.
+timeout 45s bash scripts/probe-offline-renderer.sh >.mobile-qa/evidence/offline-renderer.txt 2>&1
 printf 'QA exit status: smoke=%s offline=%s search=%s live_frame=%s\n' "$smoke" "$offline" "$search" "$frame"
 test "$smoke" -eq 0 && test "$offline" -eq 0 && test "$search" -eq 0 && test "$frame" -eq 0

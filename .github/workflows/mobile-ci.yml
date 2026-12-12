@@ -68,6 +68,18 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :smarttubetv:assembleStmobileDebug
 
+      - name: Build local renderer diagnostic
+        working-directory: upstream
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          dest=smarttubetv/src/androidTestStmobile/assets
+          mkdir -p "$dest"
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=160x90:rate=15 \
+            -t 8 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -an "$dest/mobtube_offline_avc.mp4"
+          ./gradlew --no-daemon :smarttubetv:assembleStmobileDebugAndroidTest
+
       - name: Check APK package, launcher, signature and ABI
         shell: bash
         run: |
