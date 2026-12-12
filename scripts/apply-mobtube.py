@@ -19,6 +19,7 @@ if "        stmobile {" not in src:
     src = src.replace(marker, marker + """
         stmobile {
             applicationId "com.selfbot2004.mobtube"
+            matchingFallbacks = ['stfdroid']
             minSdkVersion 26
             targetSdkVersion project.properties.compileSdkVersion
             versionCode 1
