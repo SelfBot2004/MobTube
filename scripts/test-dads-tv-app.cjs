@@ -7,7 +7,8 @@ const dir = path.resolve(process.argv[2] || ".");
 const code = fs.readFileSync(path.join(dir, "app.js"), "utf8");
 const one = "aqz-KE-bpKQ", two = "dQw4w9WgXcQ";
 const storage = new Map();
-function fixture() {
+const storageKey = "modtube.dads.saved.v1";
+function fixture(options = {}) {
   const byId = {};
   const element = (tag, pos = [0,0]) => {
     const handlers = {};
@@ -49,12 +50,19 @@ function fixture() {
   define("fallback-message","p",dialog);
   define("close-fallback","button",dialog,440,360);
   define("add-sample","button",body,40,120);
+  const storageNotice=define("storage-notice","section",body);
+  define("storage-warning","p",storageNotice);
+  define("repair-storage","button",storageNotice);
+  define("confirm-reset","button",storageNotice);
+  define("cancel-reset","button",storageNotice);
   list.appendChild=function(li) { li.parent=this; li.children.forEach((c,i)=>c.rect=[40+i*160,180+70*this.children.length]); this.children.push(li); return li; };
   let keydown;
   const document={body,activeElement:body,getElementById:id=>byId[id],createElement:element,
     querySelectorAll:()=>body.querySelectorAll(),addEventListener:(name,cb)=>{if(name==="keydown")keydown=cb;}};
   const ctx={document,location:{protocol:"file:",origin:"null"},URL, localStorage:{
-    getItem:k=>storage.has(k)?storage.get(k):null, setItem:(k,v)=>storage.set(k,v)},
+    getItem:k=>{if(options.readDenied) throw new Error("read denied"); return storage.has(k)?storage.get(k):null;},
+    setItem:(k,v)=>{if(options.writeDenied) throw new Error("write denied"); storage.set(k,String(v));},
+    removeItem:k=>{if(options.removeDenied) throw new Error("remove denied"); storage.delete(k);}},
     tizen:{ ApplicationControl:function(operation,uri){ctx.lastHandoff=[operation,uri];},application:{
       launchAppControl:(_a,_b,_c,fail)=>{if(ctx.deferFailure) ctx.failLater=fail; else fail();},
       getCurrentApplication:()=>({exit:()=>{ctx.exited=true;}})}}
@@ -103,4 +111,33 @@ const r=fixture(); assert.equal(r.list.children.length,2);
 r.list.children[0].children[1].dispatch("click");
 assert.equal(r.list.children.length,1);
 assert.equal(fixture().list.children.length,1);
+storage.set(storageKey,JSON.stringify([one]));
+const cannotRead=fixture({readDenied:true});
+assert.equal(cannotRead.byId["storage-notice"].hidden,false);
+assert.equal(cannotRead.byId["repair-storage"].hidden,true);
+cannotRead.add(two);
+assert.equal(cannotRead.list.children.length,1);
+assert.equal(storage.get(storageKey),JSON.stringify([one]));
+const cannotWrite=fixture({writeDenied:true});
+cannotWrite.add(two);
+assert.equal(cannotWrite.list.children.length,2);
+assert.equal(cannotWrite.byId["storage-notice"].hidden,false);
+assert.equal(storage.get(storageKey),JSON.stringify([one]));
+storage.set(storageKey,"[corrupt");
+storage.set("unrelated-qa","keep");
+const cannotReset=fixture({removeDenied:true});
+cannotReset.add(two);
+cannotReset.byId["repair-storage"].dispatch("click");
+assert.equal(cannotReset.document.activeElement,cannotReset.byId["cancel-reset"]);
+cannotReset.byId["confirm-reset"].dispatch("click");
+assert.equal(cannotReset.list.children.length,1);
+assert.equal(storage.get(storageKey),"[corrupt");
+assert.equal(storage.get("unrelated-qa"),"keep");
+const repair=fixture();
+repair.byId["repair-storage"].dispatch("click");
+repair.byId["confirm-reset"].dispatch("click");
+assert.equal(storage.has(storageKey),false);
+assert.equal(storage.get("unrelated-qa"),"keep");
+repair.add(one);
+assert.equal(storage.get(storageKey),JSON.stringify([one]));
 console.log("ModTube TV app logic passed with fake DOM/storage/Tizen handoff. No hardware or playback tested.");
