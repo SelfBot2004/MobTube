@@ -515,7 +515,15 @@ public final class MobileActivity extends Activity {
         return v;
     }
     private TextView button(String value, int bg, int fg) {
-        TextView v = label(value, 14, fg, true);
+        TextView v = new TextView(this) {
+            @Override public CharSequence getAccessibilityClassName() {
+                return android.widget.Button.class.getName();
+            }
+        };
+        v.setText(value);
+        v.setTextSize(14);
+        v.setTextColor(fg);
+        v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         v.setGravity(Gravity.CENTER);
         v.setBackground(round(bg, 13));
         v.setForeground(touchFeedback(13));
