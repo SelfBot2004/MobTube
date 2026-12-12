@@ -2,6 +2,7 @@ name: MobTube mobile QA
 
 on:
   push:
+    branches-ignore: [work/modtube-dads-tv]
     paths:
       - ".github/workflows/mobile-ci.yml"
       - "mobtube/**"
