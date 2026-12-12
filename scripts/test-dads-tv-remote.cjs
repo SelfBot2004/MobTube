@@ -75,6 +75,10 @@ async function add(page, id) {
     assert.match(await page.locator(q("fallback-message")).innerText(), /youtu\.be\/aqz-KE-bpKQ/);
     await page.keyboard.press("Tab");
     assert.ok(await active(page, q("close-fallback")), "Tab stays in the one-action modal");
+    for (const key of ["Shift+Tab", "ArrowDown", "ArrowLeft"]) {
+      await page.keyboard.press(key);
+      assert.ok(await active(page, q("close-fallback")), "focus stayed inside the modal on " + key);
+    }
     assert.deepEqual(await page.evaluate(() => window.testHandoff), ["http://tizen.org/appcontrol/operation/view","https://www.youtube.com/watch?v="+ID]);
     assert.equal(await back(page), true);
     assert.ok(await page.locator(q("fallback-dialog")).isHidden());
@@ -84,6 +88,8 @@ async function add(page, id) {
     await page.locator(q("video-input")).focus();
     assert.equal(await back(page), true);
     assert.ok(await active(page, "#video-form button"), "Back exits text entry to Save");
+    await page.keyboard.press("ArrowLeft");
+    assert.ok(await active(page, q("video-input")), "D-pad can re-enter search input after Back");
     await add(page, OTHER);
     for (let i=0; i<12; i++) await add(page, "QA00000000"+i.toString(16));
     assert.equal(await page.locator("#saved-list li").count(), 14);
@@ -91,6 +97,16 @@ async function add(page, id) {
     for (let i=0; i<9; i++) await page.keyboard.press("ArrowDown");
     assert.ok(await page.evaluate(() => document.querySelector("#saved-list").scrollTop > 0), "D-pad scrolls long list");
     assert.ok(await page.evaluate(() => document.querySelector("#saved-list").contains(document.activeElement)));
+    function fullyVisible() {
+      return page.evaluate(() => {
+        const a = document.activeElement.getBoundingClientRect();
+        const b = document.querySelector("#saved-list").getBoundingClientRect();
+        return a.top >= b.top-1 && a.bottom <= b.bottom+1 && a.left >= b.left-1 && a.right <= b.right+1;
+      });
+    }
+    assert.ok(await fullyVisible(), "focused target remains fully visible after scrolling down");
+    for (let i=0;i<5;i++) await page.keyboard.press("ArrowUp");
+    assert.ok(await fullyVisible(), "focused target remains fully visible after reversing direction");
     await page.reload();
     assert.equal(await page.locator("#saved-list li").count(), 14);
     await page.locator('[aria-label="Remove saved video '+OTHER+'"]').click();
