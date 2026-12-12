@@ -8,7 +8,7 @@
 | Phone home, search, saved items, recent history, shared video links | Source implemented, pending runtime evidence |
 | Existing SmartTube playback engine wired into the mobile entry point | Source implemented, real playback not yet verified |
 | ARM64 APK builds with distinct identity and valid signature | Passed on 042643e (build and package verification) |
-| Android 34 emulator with phone-shaped screen, cutout and three buttons | Installs and launches; first portrait and landscape checks passed. Switching back to portrait flaked in run 48988974762; rotation wait fixed in f4a2fe0, retest pending |
+| Android 34 emulator with phone-shaped screen, cutout and three buttons | Passed on f4a2fe0 in run 48989712024: install, portrait/landscape/return, Saved, share link opens player, and Back |
 | Live search and real video first frame, pause/seek/return | Pending |
 | Real Galaxy A15 5G and Samsung system UI | Not verified remotely |
 | MobTube Android TV build, same UI and remote input | Design specified; not built or verified |
@@ -17,4 +17,4 @@
 
 Do not call player entry a successful playback. Keep the first stable APK separately from experimental feature batches. Add a batch only after the previous one passes; if a regression cannot be resolved promptly, revert the offending batch.
 
-[AFK execution plan and QA gates](docs/qa/AFK_EXECUTION.md) · [Baseline build and emulator run](https://github.com/SelfBot2004/MobTube/actions/runs/48988078295)
+[AFK execution plan and QA gates](docs/qa/AFK_EXECUTION.md) · [Baseline build and emulator run](https://github.com/SelfBot2004/MobTube/actions/runs/48989712024)
