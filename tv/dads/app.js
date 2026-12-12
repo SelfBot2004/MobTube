@@ -10,23 +10,66 @@
   var preview = by("play-here");
   var webOrigin = location.protocol === "https:" ? location.origin : null;
   var storageError = false;
+  var invalidStorage = false, readDenied = false, originalStorage = null, resetPending = false;
+  var storageNotice = by("storage-notice"), repair = by("repair-storage"), reset = by("confirm-reset"), cancel = by("cancel-reset");
+  var safeId = /^[A-Za-z0-9_-]{11}$/;
   var sampleId = "aqz-KE-bpKQ";
   function displayTitle(id) { return id === sampleId ? "Big Buck Bunny (test video)" : id; }
 
   function read() {
+    try { originalStorage = localStorage.getItem(key); }
+    catch (error) { readDenied = true; return []; }
+    if (originalStorage === null) return [];
+    if (originalStorage.length > 4096) { invalidStorage = true; return []; }
     try {
-      var raw = localStorage.getItem(key) || "[]";
-      if (raw.length > 4096) return [];
-      var data = JSON.parse(raw);
-      if (!Array.isArray(data)) return [];
-      return data.slice(0, 50).filter(function (x, i, all) {
-        return typeof x === "string" && /^[A-Za-z0-9_-]{11}$/.test(x) && all.indexOf(x) === i;
+      var data = JSON.parse(originalStorage);
+      if (!Array.isArray(data) || data.length > 50) { invalidStorage = true; return []; }
+      return data.filter(function (x, i, all) {
+        var valid = typeof x === "string" && safeId.test(x);
+        if (!valid) invalidStorage = true;
+        return valid && all.indexOf(x) === i;
       });
-    } catch (error) { return []; }
+    } catch (error) { invalidStorage = true; return []; }
   }
   function write() {
+    if (invalidStorage || readDenied) return false;
     try { localStorage.setItem(key, JSON.stringify(saved)); return true; }
-    catch (error) { return false; }
+    catch (error) { readDenied = true; repairUI(); return false; }
+  }
+  function repairUI() {
+    if (!storageNotice) return;
+    var problem = invalidStorage || readDenied;
+    storageNotice.hidden = !problem;
+    repair.hidden = !invalidStorage || resetPending;
+    reset.hidden = cancel.hidden = !resetPending;
+    by("storage-warning").textContent = resetPending
+      ? "Clear the unreadable saved list and this session’s edits?"
+      : invalidStorage ? "The saved list is unreadable. Changes only last for this session."
+      : "Storage cannot be read. Changes only last for this session.";
+  }
+  function cancelRepair() {
+    resetPending = false;
+    repairUI();
+    if (repair && !repair.hidden) repair.focus();
+  }
+  function confirmRepair() {
+    if (!resetPending || !invalidStorage) return;
+    try {
+      if (localStorage.getItem(key) !== originalStorage) {
+        cancelRepair();
+        announce("The saved list changed elsewhere. Reopen ModTube before trying again.");
+        return;
+      }
+      localStorage.removeItem(key);
+    } catch (error) {
+      cancelRepair();
+      announce("Could not clear the unreadable list. No session changes were lost.");
+      return;
+    }
+    saved = []; invalidStorage = false; resetPending = false; originalStorage = null;
+    clearPlayer(false);
+    repairUI(); render("");
+    announce("Saved list cleared. New videos can be saved again.");
   }
   function announce(message) { status.textContent = message; }
   function button(text, action, label) {
@@ -161,10 +204,16 @@
   preview.addEventListener("click", showPreview);
   close.addEventListener("click", function () { clearPlayer(true); announce("Player closed."); });
   fallbackClose.addEventListener("click", hideFallback);
+  if (storageNotice) {
+    repair.addEventListener("click", function () { resetPending = true; repairUI(); cancel.focus(); });
+    reset.addEventListener("click", confirmRepair);
+    cancel.addEventListener("click", cancelRepair);
+  }
   document.addEventListener("keydown", function (event) {
     var name = event.key && event.key !== "Unidentified" ? event.key : ({37:"ArrowLeft",38:"ArrowUp",39:"ArrowRight",40:"ArrowDown",10009:"Back"})[event.keyCode];
     if (event.keyCode === 10009 || name === "Escape" || name === "Back" || name === "BrowserBack") {
       if (!fallback.hidden) { event.preventDefault(); hideFallback(); }
+      else if (resetPending) { event.preventDefault(); cancelRepair(); }
       else if (document.activeElement === input) { event.preventDefault(); input.blur(); form.querySelector("button").focus(); }
       else if (current) { event.preventDefault(); clearPlayer(true); }
       else if (event.keyCode === 10009 && window.tizen && tizen.application) {
@@ -180,6 +229,7 @@
     }
   });
   saved = read();
+  repairUI();
   render();
   var start = by("add-sample") || input;
   start.focus();

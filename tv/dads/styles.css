@@ -47,3 +47,6 @@ button:active:not(:disabled){filter:brightness(1.16)}
 .dialog button{margin-top:20px}
 @media(max-width:900px){.surface{padding:16px}.shelf{margin-right:15px}.remote-hint{font-size:14px}}
 @media(max-width:650px){.workspace{display:block}.shelf{margin:0 0 16px}.remote-hint{display:none}.saved-list{max-height:46vh}}
+
+#storage-notice{margin:8px 0 10px;padding:9px 12px;border:1px solid #705961;border-radius:10px;color:#ffe4eb;background:#281c27;font-size:16px}
+#storage-notice button{margin:7px 7px 0 0}
