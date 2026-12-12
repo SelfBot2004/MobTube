@@ -54,7 +54,7 @@ function fixture() {
   const document={body,activeElement:body,getElementById:id=>byId[id],createElement:element,
     querySelectorAll:()=>body.querySelectorAll(),addEventListener:(name,cb)=>{if(name==="keydown")keydown=cb;}};
   const ctx={document,location:{protocol:"file:",origin:"null"},URL, localStorage:{
-    getItem:k=>storage.get(k), setItem:(k,v)=>storage.set(k,v)},
+    getItem:k=>storage.has(k)?storage.get(k):null, setItem:(k,v)=>storage.set(k,v)},
     tizen:{ ApplicationControl:function(operation,uri){ctx.lastHandoff=[operation,uri];},application:{
       launchAppControl:(_a,_b,_c,fail)=>{if(ctx.deferFailure) ctx.failLater=fail; else fail();},
       getCurrentApplication:()=>({exit:()=>{ctx.exited=true;}})}}
