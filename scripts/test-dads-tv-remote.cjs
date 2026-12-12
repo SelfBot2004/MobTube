@@ -29,6 +29,15 @@ async function add(page, id) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || (fs.existsSync("/usr/lib/chromium/chromium") ? "/usr/bin/chromium" : undefined), headless:true, args:["--no-sandbox"] });
   try {
     const page = await browser.newPage({viewport:{width:1280,height:720}});
+    const outbound = [];
+    const root = new URL(index);
+    await page.route("**/*", route => {
+      const url = new URL(route.request().url());
+      const local = root.protocol === "file:" ? url.protocol === "file:" : url.origin === root.origin;
+      if (local) return route.continue();
+      outbound.push(url.hostname);
+      return route.abort();
+    });
     page.on("pageerror", e => errorEvents.push(String(e)));
     await page.addInitScript(() => {
       window.tizen = {
@@ -38,6 +47,12 @@ async function add(page, id) {
     });
     await page.goto(index);
     assert.ok(await page.locator(q("empty-state")).isVisible());
+    const safe = await page.locator(".masthead, .workspace .surface").evaluateAll(nodes => nodes.every(node => {
+      const r = node.getBoundingClientRect();
+      return r.left >= 64 && r.right <= 1216 && r.top >= 36 && r.bottom <= 684;
+    }));
+    assert.ok(safe, "initial 720p layout stays inside 5% safe bounds");
+    assert.deepEqual(outbound, [], "packaged-like startup must make no outbound requests");
     assert.equal(await page.evaluate(() => document.activeElement.tagName), "BUTTON", "remote begins on a button rather than triggering keyboard");
     await add(page, "https://www.youtube.com.evil.invalid/watch?v="+ID);
     assert.match(await page.locator(q("status")).innerText(), /valid/i);
@@ -52,10 +67,14 @@ async function add(page, id) {
     assert.ok(await active(page, video(ID)), "Left moves from Remove back to video");
     await page.keyboard.press("Enter");
     assert.ok(await active(page, q("open-youtube")), "Enter selects and moves to playback handoff button");
+    assert.match(await page.locator(q("player-placeholder")).innerText(), /Big Buck Bunny/);
     assert.ok(await page.locator(q("player-frame")).isHidden(), "local app does not embed without HTTPS origin");
     await page.keyboard.press("Enter");
     assert.ok(await page.locator(q("fallback-dialog")).isVisible(), "simulated Tizen handoff failure opens fallback");
     assert.ok(await active(page, q("close-fallback")));
+    assert.match(await page.locator(q("fallback-message")).innerText(), /youtu\.be\/aqz-KE-bpKQ/);
+    await page.keyboard.press("Tab");
+    assert.ok(await active(page, q("close-fallback")), "Tab stays in the one-action modal");
     assert.deepEqual(await page.evaluate(() => window.testHandoff), ["http://tizen.org/appcontrol/operation/view","https://www.youtube.com/watch?v="+ID]);
     assert.equal(await back(page), true);
     assert.ok(await page.locator(q("fallback-dialog")).isHidden());
@@ -78,6 +97,7 @@ async function add(page, id) {
     assert.equal(await page.locator(video(OTHER)).count(), 0);
     await page.reload();
     assert.equal(await page.locator("#saved-list li").count(), 13);
+    assert.deepEqual(outbound, [], "local interactions and a mocked handoff must stay offline");
     assert.deepEqual(errorEvents, []);
     console.log("Chromium remote/Back, focus, offline library, scroll, and handoff fallback tests passed.");
   } finally { await browser.close(); }

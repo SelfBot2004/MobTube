@@ -10,6 +10,8 @@
   var preview = by("play-here");
   var webOrigin = location.protocol === "https:" ? location.origin : null;
   var storageError = false;
+  var sampleId = "aqz-KE-bpKQ";
+  function displayTitle(id) { return id === sampleId ? "Big Buck Bunny (test video)" : id; }
 
   function read() {
     try {
@@ -39,7 +41,7 @@
     saved.forEach(function (id) {
       var entry = document.createElement("li");
       entry.setAttribute("data-video-id", id);
-      var open = button(id, function () { choose(id); }, "Select YouTube video " + id);
+      var open = button(displayTitle(id), function () { choose(id); }, "Select YouTube video " + displayTitle(id));
       open.setAttribute("data-video", id);
       var remove = button("Remove", function () {
         var index = saved.indexOf(id);
@@ -73,7 +75,7 @@
     external.disabled = false; close.disabled = false;
     preview.hidden = !webOrigin; preview.disabled = !webOrigin;
     frame.removeAttribute("src"); frame.hidden = true; placeholder.hidden = false;
-    placeholder.querySelector("p").textContent = "Ready to open this video on YouTube.";
+    placeholder.querySelector("p").textContent = displayTitle(id) + " · Ready to open in YouTube";
     announce(webOrigin ? "Choose Play here or Open in YouTube." : "Select Open in YouTube. This packaged build does not embed video.");
     (webOrigin ? preview : external).focus();
   }
@@ -103,7 +105,7 @@
     function stillSelected() { return requestVersion === generation && current === video.id; }
     function failedToOpen() {
       if (!stillSelected()) return;
-      by("fallback-message").textContent = "This TV did not open the link. Use the YouTube app from the TV Home menu. Video ID: " + video.id + ".";
+      by("fallback-message").textContent = "The TV couldn’t open this link. If the TV has an Internet app, enter youtu.be/" + video.id + " in its address bar. Or open the video on your phone and use YouTube’s Cast or TV code if available.";
       fallback.hidden = false; fallbackClose.focus();
     }
     try {
@@ -154,7 +156,7 @@
     add(video.id);
   });
   var sample = by("add-sample");
-  if (sample) sample.addEventListener("click", function () { add("aqz-KE-bpKQ"); });
+  if (sample) sample.addEventListener("click", function () { add(sampleId); });
   external.addEventListener("click", openWatch);
   preview.addEventListener("click", showPreview);
   close.addEventListener("click", function () { clearPlayer(true); announce("Player closed."); });
