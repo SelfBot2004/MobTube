@@ -23,6 +23,10 @@ If your Studio release expects project metadata, create a separate Samsung TV We
 
 3. Inspect the actual output filename in `$stage/.buildResult`. Run `sh scripts/verify-dads-tv.sh tv/dads "$stage/.buildResult/<actual filename>.wgt"` and record the checksum (`shasum -a 256` on macOS, or `sha256sum` on Linux). Two signature XML documents are necessary but not sufficient: this check is not cryptographic verification and does not establish the TV’s acceptance. A ZIP renamed to .wgt is not signed.
 
+## Optional playback destination check (no install)
+
+With the TV owner's agreement, open `https://youtu.be/aqz-KE-bpKQ` in the TV's existing Internet app. Note whether Internet or YouTube handles it and check for both picture and sound. If it doesn't work, don't change settings; note what opens or what error appears. This tests only the destination the app links to. It does not verify the signed package, Samsung Application Control, or return focus.
+
 ## Owner-approved physical check (not part of CI)
 
 Only with the owner’s agreement, follow Samsung’s TV Device guide to use Developer Mode with a development computer on the same local network. Do not change ports, router settings, or existing TV apps. Use `sdb devices` to confirm the intended target, then Samsung Studio **Run As → Tizen Web Application**, or the CLI below. Use the **application ID** from the manifest, not just its package ID.
