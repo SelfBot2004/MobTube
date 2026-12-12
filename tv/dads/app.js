@@ -10,7 +10,7 @@
   var preview = by("play-here");
   var webOrigin = location.protocol === "https:" ? location.origin : null;
   var storageError = false;
-  var invalidStorage = false, readDenied = false, originalStorage = null, resetPending = false;
+  var invalidStorage = false, readDenied = false, writeDenied = false, originalStorage = null, resetPending = false;
   var storageNotice = by("storage-notice"), repair = by("repair-storage"), reset = by("confirm-reset"), cancel = by("cancel-reset");
   var safeId = /^[A-Za-z0-9_-]{11}$/;
   var sampleId = "aqz-KE-bpKQ";
@@ -32,20 +32,21 @@
     } catch (error) { invalidStorage = true; return []; }
   }
   function write() {
-    if (invalidStorage || readDenied) return false;
+    if (invalidStorage || readDenied || writeDenied) return false;
     try { localStorage.setItem(key, JSON.stringify(saved)); return true; }
-    catch (error) { readDenied = true; repairUI(); return false; }
+    catch (error) { writeDenied = true; repairUI(); return false; }
   }
   function repairUI() {
     if (!storageNotice) return;
-    var problem = invalidStorage || readDenied;
+    var problem = invalidStorage || readDenied || writeDenied;
     storageNotice.hidden = !problem;
     repair.hidden = !invalidStorage || resetPending;
     reset.hidden = cancel.hidden = !resetPending;
     by("storage-warning").textContent = resetPending
       ? "Clear the unreadable saved list and this session’s edits?"
       : invalidStorage ? "The saved list is unreadable. Changes only last for this session."
-      : "Storage cannot be read. Changes only last for this session.";
+       : readDenied ? "Storage cannot be read. Changes only last for this session."
+      : "Storage cannot be updated. Changes only last for this session.";
   }
   function cancelRepair() {
     resetPending = false;
