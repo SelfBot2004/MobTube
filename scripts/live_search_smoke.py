@@ -46,6 +46,21 @@ def main():
     def adb(*args, binary=False):
         return subprocess.check_output(["adb", "-s", a.serial, *args], text=not binary, timeout=14)
 
+    # Retain only allowlisted deltas and do not mask the one-press gate.
+    back_labels = ("BACK_UP_DELIVERED", "BACK_UP_HANDLED", "BACK_UP_UNHANDLED",
+                   "BACK_OVERLAY_CONSUMED", "BACK_FINISH_REQUESTED", "BACK_FINISH_REALLY")
+
+    def back_counters(pid=None):
+        try:
+            current = adb("shell", "pidof", "-s", PKG).strip()
+            if not current.isdecimal() or (pid and current != pid):
+                return None, None
+            lines = adb("logcat", "-d", "--pid=" + current, "-b", "main", "-v", "raw",
+                        "-s", "MobTubePlaybackQa:V", "*:S").splitlines()
+            return current, {label: sum(line.strip() == label for line in lines) for label in back_labels}
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            return None, None
+
     def snapshot():
         adb("shell", "uiautomator", "dump", REMOTE)
         xml = adb("shell", "cat", REMOTE)
@@ -158,8 +173,23 @@ def main():
             f"stage_{stage}={int('STAGE ' + stage in seen)}\n" for stage in stages))
         (a.evidence / "search-first-frame.txt").write_text("rendered\n" if frame else "not-observed\n")
         print("SEARCH_FIRST_FRAME_PASS" if frame else "SEARCH_FIRST_FRAME_NOT_OBSERVED", flush=True)
+        back_pid, before_back = back_counters()
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        wait_resumed(COMP, "search-route-back.txt")
+        try:
+            wait_resumed(COMP, "search-route-back.txt")
+        finally:
+            _, after_back = back_counters(back_pid) if back_pid else (None, None)
+            if before_back is None or after_back is None or any(
+                after_back[label] < before_back[label] for label in back_labels
+            ):
+                back_evidence = "BACK_DIAGNOSTIC_UNAVAILABLE\n"
+            else:
+                deltas = {label: after_back[label] - before_back[label] for label in back_labels}
+                back_evidence = "".join(f"{label}={deltas[label]}\n" for label in back_labels)
+            try:
+                (a.evidence / "search-delayed-back-markers.txt").write_text(back_evidence)
+            except OSError:
+                print("BACK_DIAGNOSTIC_WRITE_UNAVAILABLE", flush=True)
         assert restored_card() is not None, "Back after frame probe did not restore the matching search result"
         print("SEARCH_RESULT_BACK_PASS: matching result restored.", flush=True)
         assert early_back, "Initial Back failed before the frame wait"

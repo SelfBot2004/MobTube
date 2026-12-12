@@ -56,6 +56,37 @@ if "STAGE ACTIVITY_ENTRY" not in activity_source:
         }
 ''' + activity_anchor, 1))
 
+# Fixed labels for one-press delayed Back diagnosis; no change to navigation.
+def add_back_hook(path, anchor, replacement, sentinel):
+    source = path.read_text()
+    if sentinel not in source:
+        if source.count(anchor) != 1:
+            raise SystemExit(f"Unexpected delayed Back hook layout: {path.name}")
+        path.write_text(source.replace(anchor, replacement, 1))
+
+def back_marker(label):
+    return ('if (com.liskovsoft.smartyoutubetv2.tv.BuildConfig.DEBUG'
+            ' && "stmobile".equals(com.liskovsoft.smartyoutubetv2.tv.BuildConfig.FLAVOR)) '
+            '{ android.util.Log.i("MobTubePlaybackQa", "' + label + '"); }')
+
+back_dispatch = "        return super.dispatchKeyEvent(event);"
+add_back_hook(playback_activity, back_dispatch, """        boolean backUp = event.getKeyCode() == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP;
+        if (backUp) { """ + back_marker("BACK_UP_DELIVERED") + """ }
+        boolean handled = super.dispatchKeyEvent(event);
+        if (backUp) {
+            if (handled) { """ + back_marker("BACK_UP_HANDLED") + """ }
+            else { """ + back_marker("BACK_UP_UNHANDLED") + """ }
+        }
+        return handled;""", "BACK_UP_DELIVERED")
+for method, label in (("finish", "BACK_FINISH_REQUESTED"), ("finishReally", "BACK_FINISH_REALLY")):
+    anchor = "    public void " + method + "() {"
+    add_back_hook(playback_activity, anchor, anchor + "\n        " + back_marker(label), label)
+
+events_back = playback_activity.parent / "mod" / "EventsOverridePlaybackFragment.java"
+overlay_hide = "                        hideControlsOverlay(true);"
+add_back_hook(events_back, overlay_hide, "                        " + back_marker("BACK_OVERLAY_CONSUMED") + "\n" + overlay_hide,
+              "BACK_OVERLAY_CONSUMED")
+
 # Debug-only observability for the actual rendering event. No URLs or account data are logged.
 fragment = app / "src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/playback/PlaybackFragment.java"
 needle = "        mExoPlayerController.setPlayer(mPlayer);"

@@ -51,6 +51,7 @@ jobs:
           python3 scripts/apply-mobtube.py upstream
 
       - name: Set up Java 17
+        id: setup_java
         uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
           distribution: temurin
@@ -59,6 +60,16 @@ jobs:
           cache-dependency-path: |
             upstream/**/build.gradle
             upstream/gradle/wrapper/gradle-wrapper.properties
+
+      # Preserve setup-java's current exact cache; restore only the previous pinned MobTube build's exact key on miss.
+      - name: Restore previous pinned MobTube Gradle cache on miss
+        if: steps.setup_java.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+        with:
+          key: setup-java-Linux-x64-gradle-de2fcc6c38292335be559b5347a3072323175ed1345e1c1cf8eb02fd8b25cb60
+          path: |
+            /home/runner/.gradle/caches
+            /home/runner/.gradle/wrapper
 
       - name: Build MobTube debug APK
         working-directory: upstream
