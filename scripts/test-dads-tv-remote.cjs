@@ -114,6 +114,29 @@ async function add(page, id) {
     await page.reload();
     assert.equal(await page.locator("#saved-list li").count(), 13);
     const storeKey = "modtube.dads.saved.v1";
+    // Exercise held-key dispatch and reversals at the actual library cap.
+    // Restore the original fixture so the storage-repair case remains independent.
+    const originalLibrary = await page.evaluate(k => localStorage.getItem(k), storeKey);
+    const capIds = Array.from({length: 50}, (_, i) => 'QACAP' + String(i).padStart(6, '0'));
+    await page.evaluate(({k, ids}) => localStorage.setItem(k, JSON.stringify(ids)), {k:storeKey, ids:capIds});
+    await page.reload();
+    assert.equal(await page.locator("#saved-list li").count(), capIds.length);
+    await page.locator(video(capIds[0])).focus();
+    async function traverse(key, visit) {
+      try {
+        for (const id of visit) {
+          await page.keyboard.down(key);
+          assert.ok(await active(page, video(id)), key + " passes each row in order during key repeat: " + id);
+          assert.ok(await fullyVisible(), key + " keeps each focused row fully visible: " + id);
+        }
+      } finally { await page.keyboard.up(key); }
+    }
+    for (let cycle=0; cycle<3; cycle++) {
+      await traverse("ArrowDown", capIds.slice(1));
+      assert.ok(await page.evaluate(() => document.querySelector("#saved-list").scrollTop > 0));
+      await traverse("ArrowUp", capIds.slice(0,-1).reverse());
+    }
+    await page.evaluate(({k, v}) => { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k,v); }, {k:storeKey,v:originalLibrary});
     const corrupt = "[malformed fixture";
     await page.evaluate(({k,v}) => { localStorage.setItem(k, v); localStorage.setItem("unrelated-qa", "keep"); }, {k:storeKey,v:corrupt});
     await page.reload();
