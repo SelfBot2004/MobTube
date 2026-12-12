@@ -2,7 +2,7 @@ name: MobTube mobile QA
 
 on:
   push:
-    branches: [main]
+    branches: [main, work/afk-candidate]
     paths:
       - ".github/workflows/mobile-ci.yml"
       - "mobtube/**"
