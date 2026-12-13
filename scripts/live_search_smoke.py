@@ -30,7 +30,7 @@ def activity_is_resumed(output, component):
                any(re.search(r"(?:^|\s)" + re.escape(package + "/" + c) + r"(?=\s|[}]|$)", line)
                    for c in variants) for line in output.splitlines())
 
-def window_focus_class(output):
+def window_focus_class(output, app_uid=None):
     """Return a fixed class; never persist a WindowManager title."""
     # Android 14 DisplayContent puts mCurrentFocus under each Display block.
     display_ids = list(re.finditer(r"^[ \t]*Display: mDisplayId=(\d+)\b[^\n]*$", output, re.MULTILINE))
@@ -62,7 +62,24 @@ def window_focus_class(output):
         return "SYSTEM_UI"
     if label == PKG or label.startswith(PKG + "/"):
         return "OTHER_MOBTUBE_WINDOW"
+    # The complete Android 14 WM dump includes both focus and per-window owner UID.
+    # Join the exact Window record; never persist its identifier, title, or UID.
+    headers = list(re.finditer(r"^[ \t]*Window #\d+ (Window\{[^\n]+\}):[ \t]*$", output, re.MULTILINE))
+    owners = []
+    if app_uid is not None:
+        for i, header in enumerate(headers):
+            if header.group(1) != record:
+                continue
+            end = headers[i + 1].start() if i + 1 < len(headers) else len(output)
+            owners.append(re.findall(r"^[ \t]*mOwnerUid=(\d+)\b", output[header.end():end], re.MULTILINE))
+    if len(owners) == 1 and len(owners[0]) == 1:
+        return "OTHER_MOBTUBE_UID" if int(owners[0][0]) == app_uid else "OTHER_NON_MOBTUBE_UID"
     return "OTHER_WINDOW"
+
+def app_uid_from_package_list(output):
+    pattern = r"^package:" + re.escape(PKG) + r"[ \t]+uid:(\d+)[ \t]*$"
+    values = re.findall(pattern, output, re.MULTILINE)
+    return int(values[0]) if len(values) == 1 else None
 
 def matching_card(nodes, title=TITLE):
     return next((n for n in nodes if n.get("package") == PKG
@@ -96,15 +113,17 @@ def main():
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return None, None
 
+    app_uid = None
+
     def current_window_focus():
         try:
             out = subprocess.check_output(
-                ["adb", "-s", a.serial, "shell", "dumpsys", "window", "displays"],
+                ["adb", "-s", a.serial, "shell", "dumpsys", "window"],
                 text=True, timeout=3, stderr=subprocess.DEVNULL,
             )
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return "UNAVAILABLE"
-        return window_focus_class(out)
+        return window_focus_class(out, app_uid)
 
     def snapshot():
         adb("shell", "uiautomator", "dump", REMOTE)
@@ -147,6 +166,10 @@ def main():
 
     try:
         assert any(line.strip() == f"package:{PKG}" for line in adb("shell", "pm", "list", "packages", PKG).splitlines()), f"Expected exact APK package: {PKG}"
+        try:
+            app_uid = app_uid_from_package_list(adb("shell", "cmd", "package", "list", "packages", "-U", "--user", "0", PKG))
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass  # UID is optional diagnostics, not a release gate.
         adb("shell", "am", "force-stop", PKG)
         assert "Status: ok" in adb("shell", "am", "start", "-W", "-n", COMP)
         tap(poll(lambda n: node_by_desc(n, "Search videos")))
