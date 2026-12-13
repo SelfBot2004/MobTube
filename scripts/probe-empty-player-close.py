@@ -96,6 +96,20 @@ def main():
         else:
             result = "EMPTY_PLAYER_CLOSE_TOUCH_NOT_PASSED: " + close_failure_class(out)
         print(result)
+        # Independent compositor fixture in the already verified disconnected phase.
+        # It neither changes the Close outcome nor emits any type of live receipt.
+        try:
+            visible = shell("am", "instrument", "-w", "-e", "class",
+                            "com.liskovsoft.smartyoutubetv2.tv.mobile.VisibleOfflineAvcTest",
+                            RUNNER, timeout=45)
+            if re.search(r"^OK \(1 test\)\s*$", visible, re.MULTILINE):
+                print("LOCAL_AVC_VISIBLE_PASS: pinned offline frame composited and position advanced")
+            else:
+                print("LOCAL_AVC_VISIBLE_NOT_PASSED: instrumentation did not report one passing test")
+        except ADB_ERRORS:
+            print("LOCAL_AVC_VISIBLE_NOT_PASSED: instrumentation command failed")
+        finally:
+            shell("am", "force-stop", PKG)
         result = "EMPTY_PLAYER_CLOSE_LANDSCAPE_NOT_RUN: emulator rotation state cannot be restored safely"
         rotation = shell("settings", "get", "system", "user_rotation").strip()
         automatic = shell("settings", "get", "system", "accelerometer_rotation").strip()
