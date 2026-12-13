@@ -397,10 +397,14 @@ public final class MobileActivity extends Activity {
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(wide ? 0 : -1, -2, wide ? 1f : 0f);
         cardLp.setMargins(0, 0, wide ? dp(10) : 0, dp(14));
         parent.addView(card, cardLp);
+        // Keep the first row's title and actions in view on short landscape phones.
+        final boolean compactWide = wide && getResources().getConfiguration().screenHeightDp < 420;
         ImageView thumbnail = new ImageView(this) {
             @Override protected void onMeasure(int w, int h) {
                 int width = MeasureSpec.getSize(w);
-                super.onMeasure(w, MeasureSpec.makeMeasureSpec(width * 9 / 16, MeasureSpec.EXACTLY));
+                int height = width * 9 / 16;
+                if (compactWide) height = Math.min(height, dp(80));
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
             }
         };
         thumbnail.setBackgroundResource(com.liskovsoft.smartyoutubetv2.tv.R.drawable.mobtube_thumbnail_placeholder);

@@ -172,18 +172,8 @@ def watch_menu_offline():
                 capture_fixture_screen("recent-offline-landscape-unexpected.png")
                 raise
             capture_fixture_screen("recent-offline-landscape.png")
-            node = require_more()
-            minimum = (48 * dpi + 159) // 160
-            bounds = re.findall(r"\d+", node.get("bounds", "")) if node is not None else []
-            if len(bounds) != 4 or int(bounds[3]) - int(bounds[1]) < minimum:
-                screenshot = subprocess.check_output([*shell, "exec-out", "screencap", "-p"], timeout=20)
-                width, height = struct.unpack(">II", screenshot[16:24])
-                assert width > height, "Expected a landscape viewport before scrolling"
-                x = width * 3 // 5
-                adb("shell", "input", "swipe", str(x), str(height * 3 // 4),
-                    str(x), str(height // 2), "300")
-                wait_for(lambda: require_more() is not None, "landscape More is reachable by scrolling")
             validate_more_bounds(require_more(), dpi)
+            print("PASS: compact landscape More is fully visible without scrolling", flush=True)
             tap(more)
             wait_for(lambda: top_mobile() and seen("Save video") and seen("Watch on YouTube"),
                      "landscape More opens the local menu")
