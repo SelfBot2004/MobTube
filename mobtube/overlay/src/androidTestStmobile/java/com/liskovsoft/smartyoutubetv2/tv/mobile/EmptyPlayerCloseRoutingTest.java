@@ -12,6 +12,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.os.SystemClock;
+import android.graphics.Rect;
+import android.view.InputDevice;
+import android.view.MotionEvent;
+import android.view.WindowInsets;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -35,6 +40,14 @@ public final class EmptyPlayerCloseRoutingTest {
     private final Instrumentation test = InstrumentationRegistry.getInstrumentation();
 
     @Test public void closeReturnsToSameMobileActivity() throws Exception {
+        closeCase(false);
+    }
+
+    @Test public void tappingVisibleCloseReturnsToSameMobileActivity() throws Exception {
+        closeCase(true);
+    }
+
+    private void closeCase(boolean tap) throws Exception {
         Context target = test.getTargetContext();
         ConnectivityManager connection = (ConnectivityManager) target.getSystemService(Context.CONNECTIVITY_SERVICE);
         assertNotNull("Cannot verify that this emulator is offline", connection);
@@ -52,7 +65,16 @@ public final class EmptyPlayerCloseRoutingTest {
         });
         PlaybackActivity player = awaitResumed(PlaybackActivity.class);
         assertNull("Network appeared before explicit Close", connection.getActiveNetwork());
-        test.runOnMainSync(player::finishReally); // Exactly one explicit, existing Close path.
+        if (tap) {
+            String orientation = InstrumentationRegistry.getArguments().getString("mobtube_close_orientation");
+            int required = "landscape".equals(orientation)
+                    ? android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+            assertEquals("Incorrect player orientation for touch probe", required,
+                    player.getResources().getConfiguration().orientation);
+            tapVisibleClose(player);
+        }
+        else test.runOnMainSync(player::finishReally); // Preserve the distinct internal route proof.
         assertSame("Close must return to original phone Activity", mobile, awaitResumed(MobileActivity.class));
 
         AtomicReference<String> draft = new AtomicReference<>();
@@ -72,6 +94,65 @@ public final class EmptyPlayerCloseRoutingTest {
         assertTrue("Empty player still exists after Close", destroyed.get());
         assertNull("Network appeared during explicit Close test", connection.getActiveNetwork());
         // Shell runner force-stops the test app before restoring network.
+    }
+
+    private void tapVisibleClose(PlaybackActivity player) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 5000;
+        Rect touchTarget = null;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            AccessibilityNodeInfo root = test.getUiAutomation().getRootInActiveWindow();
+            if (root != null) {
+                int matches = 0;
+                for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("Close player")) {
+                    if (player.getPackageName().contentEquals(node.getPackageName())
+                            && "android.widget.Button".contentEquals(node.getClassName())
+                            && "Close player".contentEquals(node.getText()) && node.isVisibleToUser()
+                            && node.isEnabled() && node.isClickable()) {
+                        touchTarget = new Rect();
+                        node.getBoundsInScreen(touchTarget);
+                        matches++;
+                    }
+                }
+                if (matches == 1) break;
+                touchTarget = null;
+            }
+            Thread.sleep(100);
+        }
+        assertNotNull("No unique enabled Close player button in the focused app", touchTarget);
+        int min = (int) Math.ceil(48 * player.getResources().getDisplayMetrics().density);
+        assertTrue("Close player target smaller than 48dp", touchTarget.width() >= min && touchTarget.height() >= min);
+        Rect safe = new Rect();
+        test.runOnMainSync(() -> {
+            View decor = player.getWindow().getDecorView();
+            int[] origin = new int[2];
+            decor.getLocationOnScreen(origin);
+            safe.set(origin[0], origin[1], origin[0] + decor.getWidth(), origin[1] + decor.getHeight());
+            WindowInsets insets = decor.getRootWindowInsets();
+            if (insets != null) {
+                int l = insets.getSystemWindowInsetLeft(), t = insets.getSystemWindowInsetTop();
+                int r = insets.getSystemWindowInsetRight(), b = insets.getSystemWindowInsetBottom();
+                if (android.os.Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                    android.view.DisplayCutout cutout = insets.getDisplayCutout();
+                    l = Math.max(l, cutout.getSafeInsetLeft());
+                    t = Math.max(t, cutout.getSafeInsetTop());
+                    r = Math.max(r, cutout.getSafeInsetRight());
+                    b = Math.max(b, cutout.getSafeInsetBottom());
+                }
+                safe.set(safe.left + l, safe.top + t, safe.right - r, safe.bottom - b);
+            }
+        });
+        assertTrue("Close player target overlaps system bars or the cutout", safe.contains(touchTarget));
+        long stamp = SystemClock.uptimeMillis();
+        for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent event = MotionEvent.obtain(stamp, SystemClock.uptimeMillis(), action,
+                    touchTarget.centerX(), touchTarget.centerY(), 0);
+            try {
+                event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                assertTrue("Close player touch could not be injected", test.getUiAutomation().injectInputEvent(event, true));
+            } finally {
+                event.recycle();
+            }
+        }
     }
 
     private <T extends Activity> T awaitResumed(Class<T> type) throws InterruptedException {

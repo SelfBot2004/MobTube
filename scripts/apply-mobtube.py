@@ -87,6 +87,84 @@ overlay_hide = "                        hideControlsOverlay(true);"
 add_back_hook(events_back, overlay_hide, "                        " + back_marker("BACK_OVERLAY_CONSUMED") + "\n" + overlay_hide,
               "BACK_OVERLAY_CONSUMED")
 
+
+# Keep the control scoped to the phone flavor without replacing normal key handling.
+if "private void attachMobTubeClosePlayer()" not in playback_activity.read_text():
+    close_source = playback_activity.read_text()
+    create_anchor = "            mPlaybackFragment = (PlaybackFragment) fragment;\n"
+    pip_anchor = "        super.onPictureInPictureModeChanged(isInPictureInPictureMode);\n"
+    field_anchor = "    @Override\n    public void onCreate(Bundle savedInstanceState) {\n"
+    if any(close_source.count(a) != 1 for a in (create_anchor, pip_anchor, field_anchor)):
+        raise SystemExit("Unexpected phone-only Close player hook layout")
+    close_source = close_source.replace(create_anchor, create_anchor + "            attachMobTubeClosePlayer();\n", 1)
+    close_source = close_source.replace(
+        pip_anchor, pip_anchor + """
+        if (mMobTubeClosePlayer != null) {
+            mMobTubeClosePlayer.setVisibility(isInPictureInPictureMode ? android.view.View.GONE : android.view.View.VISIBLE);
+        }
+""", 1)
+    close_source = close_source.replace(field_anchor, r'''
+    // stmobile only: explicitly close the current player, without altering Android Back.
+    private android.widget.Button mMobTubeClosePlayer;
+
+    private void attachMobTubeClosePlayer() {
+        if (!"stmobile".equals(com.liskovsoft.smartyoutubetv2.tv.BuildConfig.FLAVOR)
+                || mPlaybackFragment == null || mMobTubeClosePlayer != null) return;
+        float density = getResources().getDisplayMetrics().density;
+        int gap = Math.round(8 * density);
+        int minimum = (int) Math.ceil(48 * density);
+        android.widget.FrameLayout overlay = new android.widget.FrameLayout(this);
+        android.widget.Button button = new android.widget.Button(this);
+        button.setText("Close player");
+        button.setContentDescription("Close player");
+        button.setTextColor(android.graphics.Color.WHITE);
+        button.setTextSize(14);
+        button.setAllCaps(false);
+        button.setMinHeight(minimum);
+        button.setMinWidth(minimum);
+        button.setMinimumHeight(minimum);
+        button.setMinimumWidth(minimum);
+        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
+        fill.setColor(0xED18202A);
+        fill.setCornerRadius(Math.round(10 * density));
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x40FFFFFF), fill, null));
+        button.setPadding(gap * 2, gap, gap * 2, gap);
+        button.setVisibility(isInPictureInPictureMode() ? android.view.View.GONE : android.view.View.VISIBLE);
+        button.setOnClickListener(view -> {
+            if (isFinishing() || isDestroyed() || isInPictureInPictureMode() || !button.isEnabled()) return;
+            button.setEnabled(false);
+            finishReally();
+        });
+        android.widget.FrameLayout.LayoutParams params = new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP | android.view.Gravity.END);
+        overlay.setPadding(gap, gap, gap, gap);
+        overlay.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left = insets.getSystemWindowInsetLeft();
+            int top = insets.getSystemWindowInsetTop();
+            int right = insets.getSystemWindowInsetRight();
+            int bottom = insets.getSystemWindowInsetBottom();
+            if (android.os.Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                android.view.DisplayCutout cutout = insets.getDisplayCutout();
+                left = Math.max(left, cutout.getSafeInsetLeft());
+                top = Math.max(top, cutout.getSafeInsetTop());
+                right = Math.max(right, cutout.getSafeInsetRight());
+                bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+            }
+            view.setPadding(gap + left, gap + top, gap + right, gap + bottom);
+            return insets; // Don't consume insets for the playback content.
+        });
+        overlay.addView(button, params);
+        mMobTubeClosePlayer = button;
+        addContentView(overlay, new android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.requestApplyInsets();
+    }
+
+''' + field_anchor, 1)
+    playback_activity.write_text(close_source)
+
 # Debug-only observability for the actual rendering event. No URLs or account data are logged.
 fragment = app / "src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/playback/PlaybackFragment.java"
 needle = "        mExoPlayerController.setPlayer(mPlayer);"

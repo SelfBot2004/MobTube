@@ -38,6 +38,7 @@ def main():
 
     result = "EMPTY_PLAYER_CLOSE_NOT_RUN: disconnected emulator could not be verified"
     cleanup_failed = False
+    prior_rotation = None
     try:
         shell("am", "force-stop", PKG)
         shell("svc", "wifi", "disable")
@@ -50,11 +51,35 @@ def main():
         else:
             return
         result = "EMPTY_PLAYER_CLOSE_NOT_PASSED: instrumentation did not report one passing test"
-        out = shell("am", "instrument", "-w", "-e", "class", CASE, RUNNER, timeout=45)
+        out = shell("am", "instrument", "-w", "-e", "class", CASE + "#closeReturnsToSameMobileActivity", RUNNER, timeout=45)
         if re.search(r"^OK \(1 test\)\s*$", out, re.MULTILINE):
             result = "EMPTY_PLAYER_CLOSE_PASS: same mobile Activity and draft; empty player destroyed"
+        print(result)
+        result = "EMPTY_PLAYER_CLOSE_TOUCH_NOT_PASSED: instrumentation did not report one passing test"
+        out = shell("am", "instrument", "-w", "-e", "mobtube_close_orientation", "portrait", "-e", "class",
+                    CASE + "#tappingVisibleCloseReturnsToSameMobileActivity", RUNNER, timeout=45)
+        if re.search(r"^OK \(1 test\)\s*$", out, re.MULTILINE):
+            result = "EMPTY_PLAYER_CLOSE_TOUCH_PASS: visible 48dp button; same mobile Activity and draft; player destroyed"
+        print(result)
+        result = "EMPTY_PLAYER_CLOSE_LANDSCAPE_NOT_RUN: emulator rotation state cannot be restored safely"
+        rotation = shell("settings", "get", "system", "user_rotation").strip()
+        automatic = shell("settings", "get", "system", "accelerometer_rotation").strip()
+        if rotation not in {"0", "1", "2", "3"} or automatic not in {"0", "1"}:
+            return
+        prior_rotation = ("free",) if automatic == "1" else ("lock", rotation)
+        result = "EMPTY_PLAYER_CLOSE_LANDSCAPE_NOT_PASSED: instrumentation did not report one passing test"
+        shell("wm", "user-rotation", "lock", "1")
+        out = shell("am", "instrument", "-w", "-e", "mobtube_close_orientation", "landscape", "-e", "class",
+                    CASE + "#tappingVisibleCloseReturnsToSameMobileActivity", RUNNER, timeout=45)
+        if re.search(r"^OK \(1 test\)\s*$", out, re.MULTILINE):
+            result = "EMPTY_PLAYER_CLOSE_LANDSCAPE_PASS: visible 48dp button; same mobile Activity and draft; player destroyed"
     except ADB_ERRORS:
-        result = "EMPTY_PLAYER_CLOSE_NOT_PASSED: emulator or instrumentation command failed"
+        if result.startswith("EMPTY_PLAYER_CLOSE_LANDSCAPE_"):
+            result = "EMPTY_PLAYER_CLOSE_LANDSCAPE_NOT_PASSED: emulator or instrumentation command failed"
+        elif result.startswith("EMPTY_PLAYER_CLOSE_TOUCH_"):
+            result = "EMPTY_PLAYER_CLOSE_TOUCH_NOT_PASSED: emulator or instrumentation command failed"
+        else:
+            result = "EMPTY_PLAYER_CLOSE_NOT_PASSED: emulator or instrumentation command failed"
     finally:
         try:
             shell("am", "force-stop", PKG)
@@ -62,6 +87,11 @@ def main():
             # Don't reconnect the disposable emulator if the test app could still be active.
             cleanup_failed = True
         else:
+            if prior_rotation is not None:
+                try:
+                    shell("wm", "user-rotation", *prior_rotation)
+                except ADB_ERRORS:
+                    cleanup_failed = True
             for setting, service in (("wifi_on", "wifi"), ("mobile_data", "data")):
                 try:
                     shell("svc", service, "enable" if prior[setting] == "1" else "disable")
