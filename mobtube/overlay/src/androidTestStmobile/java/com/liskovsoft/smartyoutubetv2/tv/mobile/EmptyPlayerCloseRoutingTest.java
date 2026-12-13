@@ -8,6 +8,8 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.content.res.Configuration;
 import android.content.Context;
 import android.content.Intent;
 import android.net.ConnectivityManager;
@@ -53,9 +55,19 @@ public final class EmptyPlayerCloseRoutingTest {
         assertNotNull("Cannot verify that this emulator is offline", connection);
         assertNull("Test requires a disconnected emulator", connection.getActiveNetwork());
 
+        boolean landscape = tap && "landscape".equals(
+                InstrumentationRegistry.getArguments().getString("mobtube_close_orientation"));
+        // This is the final orientation case in the disposable offline emulator.
+        // Reinforce the host rotation after UiAutomation connects; the host restores its prior state.
+        if (landscape) {
+            assertTrue("Incorrect player orientation for touch probe",
+                    test.getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_90));
+        }
+        int orientation = landscape ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
         MobileActivity mobile = (MobileActivity) test.startActivitySync(
                 new Intent(target, MobileActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         assertSame("Expected original phone Activity resumed", mobile, awaitResumed(MobileActivity.class));
+        if (tap) awaitOrientation(mobile, orientation);
         AtomicReference<EditText> field = new AtomicReference<>();
         test.runOnMainSync(() -> field.set(findSearch(mobile.getWindow().getDecorView())));
         assertNotNull("Phone search field missing", field.get());
@@ -66,12 +78,7 @@ public final class EmptyPlayerCloseRoutingTest {
         PlaybackActivity player = awaitResumed(PlaybackActivity.class);
         assertNull("Network appeared before explicit Close", connection.getActiveNetwork());
         if (tap) {
-            String orientation = InstrumentationRegistry.getArguments().getString("mobtube_close_orientation");
-            int required = "landscape".equals(orientation)
-                    ? android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                    : android.content.res.Configuration.ORIENTATION_PORTRAIT;
-            assertEquals("Incorrect player orientation for touch probe", required,
-                    player.getResources().getConfiguration().orientation);
+            awaitOrientation(player, orientation);
             tapVisibleClose(player);
         }
         else test.runOnMainSync(player::finishReally); // Preserve the distinct internal route proof.
@@ -94,6 +101,24 @@ public final class EmptyPlayerCloseRoutingTest {
         assertTrue("Empty player still exists after Close", destroyed.get());
         assertNull("Network appeared during explicit Close test", connection.getActiveNetwork());
         // Shell runner force-stops the test app before restoring network.
+    }
+
+    private void awaitOrientation(Activity activity, int required) throws InterruptedException {
+        long deadline = SystemClock.elapsedRealtime() + 5000;
+        AtomicBoolean settled = new AtomicBoolean();
+        while (SystemClock.elapsedRealtime() < deadline) {
+            test.runOnMainSync(() -> {
+                View decor = activity.getWindow().getDecorView();
+                int width = decor.getWidth(), height = decor.getHeight();
+                boolean boundsMatch = width > 0 && height > 0 && (required == Configuration.ORIENTATION_LANDSCAPE
+                        ? width > height : height > width);
+                settled.set(!activity.isDestroyed() && boundsMatch
+                        && activity.getResources().getConfiguration().orientation == required);
+            });
+            if (settled.get()) return;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Incorrect player orientation for touch probe");
     }
 
     private void tapVisibleClose(PlaybackActivity player) throws Exception {
