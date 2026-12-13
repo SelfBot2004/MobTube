@@ -27,6 +27,7 @@ public final class HomeActivity extends Activity {
     private Screen screen = Screen.HOME;
     private Screen demoOrigin = Screen.HOME;
     private boolean saved;
+    private boolean savedFromDemo;
     private int lastFocus;
     private LinearLayout body;
     private Button initial;
@@ -40,6 +41,7 @@ public final class HomeActivity extends Activity {
             screen = Screen.values()[state.getInt("screen")];
             demoOrigin = Screen.values()[state.getInt("demoOrigin")];
             lastFocus = state.getInt("focus");
+            savedFromDemo = state.getBoolean("savedFromDemo");
         }
         if (screen == Screen.CONFIRM_REMOVE && !saved) screen = Screen.DEMO;
         show(lastFocus);
@@ -49,6 +51,7 @@ public final class HomeActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putInt("screen", screen.ordinal());
         state.putInt("demoOrigin", demoOrigin.ordinal());
+        state.putBoolean("savedFromDemo", savedFromDemo);
         state.putInt("focus", getCurrentFocus() == null ? 0 : getCurrentFocus().getId());
     }
 
@@ -74,7 +77,7 @@ public final class HomeActivity extends Activity {
                 text("Home", 32, TEXT, true);
                 text("Offline preview • no live videos", 19, MUTED, false);
                 control(101, "Open demo item", () -> openDemo(Screen.HOME));
-                control(102, "Saved", () -> { screen = Screen.SAVED; show(0); });
+                control(102, "Saved", () -> openSaved(false));
                 break;
             case SAVED:
                 text("Saved library", 32, TEXT, true);
@@ -84,12 +87,15 @@ public final class HomeActivity extends Activity {
                 } else {
                     text("Nothing saved yet. You can save the demo item from Home.", 19, MUTED, false);
                 }
-                control(202, "Return to Home", () -> { screen = Screen.HOME; show(102); });
+                control(202, savedFromDemo ? "Back to demo" : "Return to Home", this::returnFromSaved);
                 break;
             case DEMO:
                 text("Offline demo item", 32, TEXT, true);
                 text("This sample checks remote navigation and the local library. It does not play video.", 19, MUTED, false);
                 control(301, saved ? "Remove demo from Saved" : "Save demo", this::editSaved);
+                if (saved && demoOrigin == Screen.HOME) {
+                    control(303, "View Saved library", () -> openSaved(true));
+                }
                 control(302, "Back", this::returnFromDemo);
                 break;
             case CONFIRM_REMOVE:
@@ -101,6 +107,24 @@ public final class HomeActivity extends Activity {
         }
         View requested = focusId == 0 ? null : body.findViewById(focusId);
         (requested == null ? initial : requested).requestFocus();
+    }
+
+    private void openSaved(boolean fromDemo) {
+        savedFromDemo = fromDemo;
+        screen = Screen.SAVED;
+        show(0);
+    }
+
+    private void returnFromSaved() {
+        if (savedFromDemo) {
+            savedFromDemo = false;
+            demoOrigin = Screen.HOME;
+            screen = Screen.DEMO;
+            show(saved ? 303 : 301);
+        } else {
+            screen = Screen.HOME;
+            show(102);
+        }
     }
 
     private void openDemo(Screen origin) {
@@ -131,7 +155,8 @@ public final class HomeActivity extends Activity {
         }
         saved = desired;
         screen = Screen.DEMO;
-        show(301);
+        // A second OK after saving should open the library, not start removing the item.
+        show(desired && demoOrigin == Screen.HOME ? 303 : 301);
     }
 
     private void returnFromDemo() {
@@ -142,7 +167,7 @@ public final class HomeActivity extends Activity {
     @Override public void onBackPressed() {
         if (screen == Screen.CONFIRM_REMOVE) keepSaved();
         else if (screen == Screen.DEMO) returnFromDemo();
-        else if (screen == Screen.SAVED) { screen = Screen.HOME; show(102); }
+        else if (screen == Screen.SAVED) returnFromSaved();
         else super.onBackPressed();
     }
 
