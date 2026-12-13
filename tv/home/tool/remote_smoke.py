@@ -1,0 +1,78 @@
+"""Remote-only route on the disposable API 30 Android TV emulator."""
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PKG = "com.selfbot2004.modtube.home"
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], text=True, timeout=18)
+
+def key(code):
+    adb("shell", "input", "keyevent", code)
+
+def screen(title, focus):
+    for _ in range(10):
+        try:
+            adb("shell", "uiautomator", "dump", "/data/local/tmp/modtube-home-smoke.xml")
+            xml = ET.fromstring(adb("shell", "cat", "/data/local/tmp/modtube-home-smoke.xml"))
+            nodes = [n for n in xml.iter("node") if n.get("package") == PKG]
+            if any(n.get("text") == title for n in nodes) and any(
+                n.get("text") == focus and n.get("class") == "android.widget.Button" and n.get("focused") == "true"
+                for n in nodes
+            ):
+                print(f"PASS: {title}; focus {focus}", flush=True)
+                return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
+            pass
+        time.sleep(.4)
+    raise AssertionError(f"Expected {title} with remote focus on {focus}")
+
+def launch():
+    result = adb("shell", "am", "start", "-W", "-S", "-a", "android.intent.action.MAIN",
+                 "-c", "android.intent.category.LEANBACK_LAUNCHER", "-n", PKG + "/.HomeActivity")
+    if "Status: ok" not in result:
+        raise RuntimeError("Android TV launcher failed to start the app")
+
+if __name__ == "__main__":
+    devices = [line.strip() for line in adb("devices").splitlines()[1:] if line.strip()]
+    if (os.environ.get("GITHUB_ACTIONS") != "true" or len(devices) != 1
+            or not re.fullmatch(r"emulator-[0-9]+\s+device", devices[0])
+            or adb("shell", "getprop", "ro.kernel.qemu").strip() != "1"
+            or adb("shell", "getprop", "ro.build.version.sdk").strip() != "30"
+            or adb("shell", "pm", "has-feature", "android.software.leanback").strip() != "true"):
+        raise SystemExit("Refusing to install outside a dedicated Android TV 11 CI emulator")
+
+    adb("install", sys.argv[1])
+    launch()
+    screen("Home", "Open demo item")
+    key("KEYCODE_DPAD_DOWN")
+    screen("Home", "Saved")
+    key("KEYCODE_DPAD_CENTER")
+    screen("Saved library", "Return to Home")
+    key("KEYCODE_BACK")
+    screen("Home", "Saved")
+    key("KEYCODE_DPAD_UP")
+    key("KEYCODE_DPAD_CENTER")
+    screen("Offline demo item", "Save demo")
+    key("KEYCODE_DPAD_CENTER")
+    screen("Offline demo item", "Remove demo from Saved")
+    key("KEYCODE_BACK")
+    screen("Home", "Open demo item")
+    launch()
+    screen("Home", "Open demo item")
+    key("KEYCODE_DPAD_DOWN")
+    key("KEYCODE_DPAD_CENTER")
+    screen("Saved library", "Open saved demo item")
+    key("KEYCODE_DPAD_CENTER")
+    screen("Offline demo item", "Remove demo from Saved")
+    key("KEYCODE_DPAD_CENTER")
+    screen("Offline demo item", "Save demo")
+    key("KEYCODE_BACK")
+    screen("Saved library", "Return to Home")
+    key("KEYCODE_BACK")
+    screen("Home", "Saved")
+    print("PASS: ModTube Home offline remote route. No real device or live player tested.")
