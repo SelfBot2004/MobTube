@@ -288,3 +288,48 @@ if "STAGE FORMAT_COMPLETED" not in loader_source:
         lines.insert(idx, indent + stage("FORMAT_HANDOFF") + "\n")
     loader_source = before + callback + "        " + stage("FORMAT_VALUE") + "\n" + "".join(lines) + boundary + after
     loader.write_text(loader_source)
+
+# Debug-phone format boundary: observe the existing callable, never alter its scheduling,
+# timeout, response, or retry. No video identifiers, URLs, or exception text in these labels.
+format_service = target / "MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeMediaItemService.java"
+service_source = format_service.read_text()
+if "Runnable onWorkerEnter, Runnable onWorkerExit" not in service_source:
+    hook = """    @Override
+    public Observable<MediaItemFormatInfo> getFormatInfoObserve(String videoId, String clickTrackingParams) {
+"""
+    if service_source.count(hook) != 1:
+        raise SystemExit("Unexpected format worker boundary")
+    service_source = service_source.replace(hook, """    public Observable<MediaItemFormatInfo> getFormatInfoObserve(String videoId,
+            Runnable onWorkerEnter, Runnable onWorkerExit) {
+        return RxHelper.fromCallable(() -> {
+            onWorkerEnter.run();
+            try {
+                return getFormatInfo(videoId);
+            } finally {
+                onWorkerExit.run();
+            }
+        });
+    }
+
+""" + hook, 1)
+    format_service.write_text(service_source)
+loader_source = loader.read_text()
+if "STAGE FORMAT_MAIN_HEARTBEAT" not in loader_source:
+    hook = "        mFormatInfoAction = mediaItemManager.getFormatInfoObserve(video.videoId)\n"
+    if loader_source.count(hook) != 1:
+        raise SystemExit("Unexpected format main boundary")
+    loader_source = loader_source.replace(hook, """        boolean mobTubeFormatQa = com.liskovsoft.smartyoutubetv2.common.BuildConfig.DEBUG
+                && getContext() != null && "com.selfbot2004.mobtube".equals(getContext().getPackageName());
+        io.reactivex.Observable<MediaItemFormatInfo> formatSource;
+        if (mobTubeFormatQa && mediaItemManager instanceof com.liskovsoft.youtubeapi.service.YouTubeMediaItemService) {
+            formatSource = ((com.liskovsoft.youtubeapi.service.YouTubeMediaItemService) mediaItemManager)
+                    .getFormatInfoObserve(video.videoId,
+                            () -> android.util.Log.i("MobTubePlaybackQa", "STAGE FORMAT_WORKER_ENTER"),
+                            () -> android.util.Log.i("MobTubePlaybackQa", "STAGE FORMAT_WORKER_EXIT"));
+            Utils.postDelayed(() -> android.util.Log.i("MobTubePlaybackQa", "STAGE FORMAT_MAIN_HEARTBEAT"), 2000);
+        } else {
+            formatSource = mediaItemManager.getFormatInfoObserve(video.videoId);
+        }
+        mFormatInfoAction = formatSource
+""", 1)
+    loader.write_text(loader_source)

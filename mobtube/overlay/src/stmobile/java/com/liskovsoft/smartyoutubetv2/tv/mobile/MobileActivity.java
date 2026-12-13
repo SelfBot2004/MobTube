@@ -130,14 +130,8 @@ public final class MobileActivity extends Activity {
         wordmark.setPadding(dp(8), 0, dp(12), 0);
         header.addView(wordmark);
         if (wide) header.addView(searchBox(), new LinearLayout.LayoutParams(0, dp(54), 1f));
-        else {
-            TextView badge = label("MOBILE", 10, ACCENT, true);
-            badge.setLetterSpacing(.14f);
-            badge.setPadding(dp(8), dp(4), dp(8), dp(4));
-            badge.setBackground(round(ACTIVE, 8));
-            header.addView(badge);
-        }
-        shell.addView(header, new LinearLayout.LayoutParams(-1, dp(64)));
+        // Leave room for the full search outline on the landscape header.
+        shell.addView(header, new LinearLayout.LayoutParams(-1, dp(wide ? 68 : 54)));
         if (!wide) {
             LinearLayout box = searchBox();
             LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(-1, dp(56));
@@ -260,7 +254,7 @@ public final class MobileActivity extends Activity {
         if (page == Page.SAVED || page == Page.RECENT) {
             boolean saved = page == Page.SAVED;
             title.setText(saved ? "Saved" : "Recently opened");
-            caption.setText(saved ? "Long-press a video to save or remove it." : "Private to this install. Most recent first.");
+            caption.setText(saved ? "Save a video from its More menu." : "Videos you opened, most recent first.");
             List<Video> list = local(saved ? "saved" : "recent");
             if (list.isEmpty()) showMessage(saved ? "Nothing saved yet" : "No videos opened yet", "Find something to watch from Home or Search.", false);
             else render(list);
@@ -270,7 +264,7 @@ public final class MobileActivity extends Activity {
         FeedRequest active = new FeedRequest(searching, query);
         discovery = active;
         title.setText(searching ? "Search results" : "Home");
-        caption.setText(searching ? active.query : "Discover something worth watching");
+        caption.setText(searching ? active.query : "Loading videos…");
         busy.setVisibility(View.VISIBLE);
         startDiscovery(active, false);
     }
@@ -280,8 +274,7 @@ public final class MobileActivity extends Activity {
         SerialDisposable call = new SerialDisposable();
         if (!active.phase.set(call)) return;
         if (trending) {
-            title.setText("Trending");
-            caption.setText("Home is unavailable. Browse trending videos instead.");
+            caption.setText("Looking for trending videos…");
         }
         Observable<List<MediaGroup>> source = Observable.defer(() -> {
             ContentService svc = YouTubeServiceManager.instance().getContentService();
@@ -302,6 +295,10 @@ public final class MobileActivity extends Activity {
                     if (active.batch.isFull()) break;
                 }
                 if (active.batch.size() != before) {
+                    if (before == 0 && !active.search) {
+                        title.setText(trending ? "Trending" : "Home");
+                        caption.setText(trending ? "Popular videos right now" : "");
+                    }
                     busy.setVisibility(View.GONE);
                     appendDiscoveryCards(active, before);
                 }
@@ -322,12 +319,14 @@ public final class MobileActivity extends Activity {
             return;
         }
         busy.setVisibility(View.GONE);
-        if (failed) {
-            showMessage(active.search ? "Search couldn’t load" : "Trending couldn’t load",
-                    "Check your connection and try again.", true);
+        if (!active.search) {
+            // Home remains the selected destination when neither feed has videos to show.
+            caption.setText("");
+            showMessage("Home feed isn’t available", "Search for a video or try again.", true);
+        } else if (failed) {
+            showMessage("Search couldn’t load", "Check your connection and try again.", true);
         } else {
-            showMessage(active.search ? "No matching videos" : "No trending videos loaded",
-                    active.search ? "Try a different title or creator." : "Search for a video or try again.", !active.search);
+            showMessage("No matching videos", "Try a different title or creator.", false);
         }
     }
 
@@ -417,13 +416,14 @@ public final class MobileActivity extends Activity {
         text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         card.addView(text);
         String meta = video.secondTitle == null ? "" : video.secondTitle.toString();
-        if (!meta.isEmpty()) {
-            TextView by = label(meta, 12, SUBTLE, false);
-            by.setMaxLines(1); by.setEllipsize(TextUtils.TruncateAt.END);
-            by.setPadding(dp(12), 0, dp(12), dp(11));
-            by.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            card.addView(by);
-        }
+        LinearLayout details = row();
+        details.setGravity(Gravity.CENTER_VERTICAL);
+        TextView by = label(meta, 12, SUBTLE, false);
+        by.setMaxLines(2);
+        by.setEllipsize(TextUtils.TruncateAt.END);
+        by.setPadding(dp(12), 0, dp(4), 0);
+        by.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        details.addView(by, new LinearLayout.LayoutParams(0, -2, 1f));
         card.setContentDescription(meta.isEmpty() ? name : name + ", " + meta);
         card.setOnClickListener(v -> play(video));
         card.setOnLongClickListener(v -> {
@@ -434,9 +434,9 @@ public final class MobileActivity extends Activity {
         more.setContentDescription("More options for " + name);
         more.setOnClickListener(v -> showVideoOptions(video, name));
         LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(dp(72), dp(48));
-        moreLp.gravity = Gravity.END;
         moreLp.setMargins(0, 0, dp(8), dp(4));
-        card.addView(more, moreLp);
+        details.addView(more, moreLp);
+        card.addView(details);
     }
 
     private void showVideoOptions(Video video, String name) {
