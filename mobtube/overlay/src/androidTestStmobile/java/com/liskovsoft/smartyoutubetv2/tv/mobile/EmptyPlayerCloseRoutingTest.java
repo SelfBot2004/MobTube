@@ -15,6 +15,7 @@ import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.os.SystemClock;
 import android.graphics.Rect;
+import android.view.Display;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.WindowInsets;
@@ -60,34 +61,41 @@ public final class EmptyPlayerCloseRoutingTest {
         // This is the final orientation case in the disposable offline emulator.
         // Reinforce the host rotation after UiAutomation connects; the host restores its prior state.
         if (landscape) {
-            assertTrue("Incorrect player orientation for touch probe",
+            assertTrue("UiAutomation rejected the landscape rotation request",
                     test.getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_90));
         }
         int orientation = landscape ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
         MobileActivity mobile = (MobileActivity) test.startActivitySync(
                 new Intent(target, MobileActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        assertSame("Expected original phone Activity resumed", mobile, awaitResumed(MobileActivity.class));
-        if (tap) awaitOrientation(mobile, orientation);
+        if (tap) {
+            // MobileActivity does not consume orientation changes, so it can be recreated
+            // while the rotation settles. Hold onto the settled instance before writing DRAFT.
+            mobile = awaitOrientation(MobileActivity.class, orientation);
+        } else {
+            assertSame("Expected original phone Activity resumed", mobile, awaitResumed(MobileActivity.class));
+        }
+        final MobileActivity originalPhone = mobile;
         AtomicReference<EditText> field = new AtomicReference<>();
-        test.runOnMainSync(() -> field.set(findSearch(mobile.getWindow().getDecorView())));
+        test.runOnMainSync(() -> field.set(findSearch(originalPhone.getWindow().getDecorView())));
         assertNotNull("Phone search field missing", field.get());
         test.runOnMainSync(() -> {
             field.get().setText(DRAFT); // No Submit, media ID, media URL or player source.
-            mobile.startActivity(new Intent(mobile, PlaybackActivity.class));
+            originalPhone.startActivity(new Intent(originalPhone, PlaybackActivity.class));
         });
         PlaybackActivity player = awaitResumed(PlaybackActivity.class);
         assertNull("Network appeared before explicit Close", connection.getActiveNetwork());
         if (tap) {
-            awaitOrientation(player, orientation);
+            player = awaitOrientation(PlaybackActivity.class, orientation);
             awaitVisibleSystemBars(player);
             tapVisibleClose(player);
         }
-        else test.runOnMainSync(player::finishReally); // Preserve the distinct internal route proof.
-        assertSame("Close must return to original phone Activity", mobile, awaitResumed(MobileActivity.class));
+        final PlaybackActivity openedPlayer = player;
+        if (!tap) test.runOnMainSync(openedPlayer::finishReally); // Preserve the distinct internal route proof.
+        assertSame("Close must return to original phone Activity", originalPhone, awaitResumed(MobileActivity.class));
 
         AtomicReference<String> draft = new AtomicReference<>();
         test.runOnMainSync(() -> {
-            EditText search = findSearch(mobile.getWindow().getDecorView());
+            EditText search = findSearch(originalPhone.getWindow().getDecorView());
             if (search != null) draft.set(search.getText().toString());
         });
         assertEquals("Phone draft missing after Close", DRAFT, draft.get());
@@ -95,7 +103,7 @@ public final class EmptyPlayerCloseRoutingTest {
         long deadline = SystemClock.elapsedRealtime() + 5000;
         AtomicBoolean destroyed = new AtomicBoolean();
         while (SystemClock.elapsedRealtime() < deadline) {
-            test.runOnMainSync(() -> destroyed.set(player.isDestroyed()));
+            test.runOnMainSync(() -> destroyed.set(openedPlayer.isDestroyed()));
             if (destroyed.get()) break;
             Thread.sleep(100);
         }
@@ -104,22 +112,39 @@ public final class EmptyPlayerCloseRoutingTest {
         // Shell runner force-stops the test app before restoring network.
     }
 
-    private void awaitOrientation(Activity activity, int required) throws InterruptedException {
+    private <T extends Activity> T awaitOrientation(Class<T> type, int required) throws InterruptedException {
         long deadline = SystemClock.elapsedRealtime() + 5000;
-        AtomicBoolean settled = new AtomicBoolean();
+        AtomicReference<T> settled = new AtomicReference<>();
         while (SystemClock.elapsedRealtime() < deadline) {
             test.runOnMainSync(() -> {
-                View decor = activity.getWindow().getDecorView();
-                int width = decor.getWidth(), height = decor.getHeight();
-                boolean boundsMatch = width > 0 && height > 0 && (required == Configuration.ORIENTATION_LANDSCAPE
-                        ? width > height : height > width);
-                settled.set(!activity.isDestroyed() && boundsMatch
-                        && activity.getResources().getConfiguration().orientation == required);
+                for (Activity activity : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
+                    if (!type.isInstance(activity) || activity.isDestroyed()) continue;
+                    View decor = activity.getWindow().getDecorView();
+                    int width = decor.getWidth(), height = decor.getHeight();
+                    boolean boundsMatch = width > 0 && height > 0 && (required == Configuration.ORIENTATION_LANDSCAPE
+                            ? width > height : height > width);
+                    if (boundsMatch && activity.getResources().getConfiguration().orientation == required) {
+                        settled.set(type.cast(activity));
+                    }
+                }
             });
-            if (settled.get()) return;
+            if (settled.get() != null) return settled.get();
             Thread.sleep(100);
         }
-        throw new AssertionError("Incorrect player orientation for touch probe");
+        AtomicReference<String> snapshot = new AtomicReference<>("unavailable");
+        test.runOnMainSync(() -> {
+            for (Activity activity : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
+                if (!type.isInstance(activity) || activity.isDestroyed()) continue;
+                View decor = activity.getWindow().getDecorView();
+                Display display = decor.getDisplay();
+                snapshot.set("configuration=" + activity.getResources().getConfiguration().orientation
+                        + ", width=" + decor.getWidth() + ", height=" + decor.getHeight()
+                        + ", rotation=" + (display == null ? -1 : display.getRotation())
+                        + ", requested=" + activity.getRequestedOrientation());
+            }
+        });
+        throw new AssertionError("Orientation timeout: " + type.getSimpleName() + ", required="
+                + required + ", " + snapshot.get());
     }
 
     private void awaitVisibleSystemBars(PlaybackActivity player) throws InterruptedException {

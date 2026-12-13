@@ -17,7 +17,15 @@ def adb(*cmd, timeout=8):
 
 def close_failure_class(out):
     """Only publish known, fixed labels; avoid raw emulator or instrumentation text."""
+    # Only expose a tightly matched diagnostic payload, never arbitrary instrumentation output.
+    detail = re.search(r"Orientation timeout: (?:MobileActivity|PlaybackActivity), required=[12], "
+                       r"(?:unavailable|configuration=[0-9]+, width=[0-9]+, height=[0-9]+, "
+                       r"rotation=-?[0-9]+, requested=-?[0-9]+)", out)
+    if detail:
+        return detail.group()
     known = (
+        ("UiAutomation rejected the landscape rotation request", "rotation request rejected"),
+        ("Player status or navigation bar not visible", "player system bars not visible"),
         ("Incorrect player orientation for touch probe", "orientation mismatch"),
         ("No unique enabled Close player button in the focused app", "button not uniquely visible"),
         ("Close player target smaller than 48dp", "button under 48dp"),

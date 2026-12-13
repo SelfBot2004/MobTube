@@ -71,11 +71,15 @@ final class MobileLibraryRecords {
                 if (!WatchLink.validId(id) || !ids.add(id)
                         || (item.has("title") && !(item.opt("title") instanceof String))
                         || (item.has("meta") && !(item.opt("meta") instanceof String))
+                        || (item.has("image") && !(item.opt("image") instanceof String))
                         || stringField(item, "title").length() > MAX_FIELD_CHARS
                         || stringField(item, "meta").length() > MAX_FIELD_CHARS) return null;
                 for (java.util.Iterator<String> keys = item.keys(); keys.hasNext();) {
                     String key = keys.next();
-                    if (!"id".equals(key) && !"title".equals(key) && !"meta".equals(key)) return null;
+                    // Older MobTube builds saved thumbnail URLs under "image". Recognize the
+                    // legacy field so those lists remain editable, but never copy it to the new list.
+                    if (!"id".equals(key) && !"title".equals(key) && !"meta".equals(key)
+                            && !"image".equals(key)) return null;
                 }
             }
             List<Entry> entries = decodeItems(source);
