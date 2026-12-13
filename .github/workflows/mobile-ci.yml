@@ -71,6 +71,9 @@ jobs:
             /home/runner/.gradle/caches
             /home/runner/.gradle/wrapper
 
+      - name: Test the optional official watch handoff on host
+        run: python3 scripts/test-watch-handoff.py
+
       - name: Build MobTube debug APK
         working-directory: upstream
         shell: bash

@@ -67,6 +67,7 @@ def window_focus_class(output):
 def matching_card(nodes, title=TITLE):
     return next((n for n in nodes if n.get("package") == PKG
                  and n.get("clickable") == n.get("enabled") == "true"
+                 and not (n.get("content-desc") or "").startswith("More options for ")
                  and title.casefold() in (n.get("content-desc") or "").casefold()
                  and n.get("class") != "android.widget.EditText"), None)
 

@@ -2,6 +2,8 @@ package com.liskovsoft.smartyoutubetv2.tv.mobile;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -9,6 +11,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -424,15 +427,53 @@ public final class MobileActivity extends Activity {
         card.setContentDescription(meta.isEmpty() ? name : name + ", " + meta);
         card.setOnClickListener(v -> play(video));
         card.setOnLongClickListener(v -> {
-            boolean saved = local("saved").stream().anyMatch(i -> video.videoId.equals(i.videoId));
-            new AlertDialog.Builder(this).setTitle(name)
-                .setItems(new String[]{saved ? "Remove from Saved" : "Save video"}, (dialog, item) -> {
-                    remember("saved", video, saved);
-                    if (page == Page.SAVED) load(false);
-                    Toast.makeText(this, saved ? "Removed" : "Saved", Toast.LENGTH_SHORT).show();
-                }).show();
+            showVideoOptions(video, name);
             return true;
         });
+        TextView more = button("More", SURFACE, SUBTLE);
+        more.setContentDescription("More options for " + name);
+        more.setOnClickListener(v -> showVideoOptions(video, name));
+        LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(dp(72), dp(48));
+        moreLp.gravity = Gravity.END;
+        moreLp.setMargins(0, 0, dp(8), dp(4));
+        card.addView(more, moreLp);
+    }
+
+    private void showVideoOptions(Video video, String name) {
+        boolean saved = local("saved").stream().anyMatch(i -> video.videoId.equals(i.videoId));
+        new AlertDialog.Builder(this).setTitle(name)
+            .setItems(new String[]{saved ? "Remove from Saved" : "Save video", "Watch on YouTube"}, (dialog, item) -> {
+                if (item == 1) {
+                    openOfficialWatch(video.videoId);
+                    return;
+                }
+                remember("saved", video, saved);
+                if (page == Page.SAVED) load(false);
+                Toast.makeText(this, saved ? "Removed" : "Saved", Toast.LENGTH_SHORT).show();
+            }).show();
+    }
+
+    private void openOfficialWatch(String id) {
+        String url = WatchLink.officialWatchUrl(id);
+        if (url == null) return;
+        Intent watch = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE);
+        try {
+            startActivity(new Intent(watch).setPackage("com.google.android.youtube"));
+            return;
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            // No callable official app; ask Android to use an external web handler.
+        }
+        try {
+            ComponentName handler = watch.resolveActivity(getPackageManager());
+            if (handler == null || !getPackageName().equals(handler.getPackageName())) {
+                // A visibility-filtered query can be null even when Android can open the URL.
+                startActivity(watch);
+                return;
+            }
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            // No callable external handler.
+        }
+        Toast.makeText(this, "No app can open this YouTube link.", Toast.LENGTH_SHORT).show();
     }
 
     private void play(Video video) {

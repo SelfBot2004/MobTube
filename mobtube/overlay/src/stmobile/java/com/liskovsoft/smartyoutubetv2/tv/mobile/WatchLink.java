@@ -42,6 +42,10 @@ final class WatchLink {
         return null;
     }
 
+    static String officialWatchUrl(String id) {
+        return validId(id) ? "https://www.youtube.com/watch?v=" + id : null;
+    }
+
     static boolean validId(String id) {
         return id != null && VIDEO_ID.matcher(id).matches();
     }
