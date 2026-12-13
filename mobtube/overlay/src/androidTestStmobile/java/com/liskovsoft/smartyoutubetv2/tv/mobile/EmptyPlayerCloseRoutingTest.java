@@ -79,6 +79,7 @@ public final class EmptyPlayerCloseRoutingTest {
         assertNull("Network appeared before explicit Close", connection.getActiveNetwork());
         if (tap) {
             awaitOrientation(player, orientation);
+            awaitVisibleSystemBars(player);
             tapVisibleClose(player);
         }
         else test.runOnMainSync(player::finishReally); // Preserve the distinct internal route proof.
@@ -119,6 +120,24 @@ public final class EmptyPlayerCloseRoutingTest {
             Thread.sleep(100);
         }
         throw new AssertionError("Incorrect player orientation for touch probe");
+    }
+
+    private void awaitVisibleSystemBars(PlaybackActivity player) throws InterruptedException {
+        // This emulator probe runs on Android 11+; assert visibility, not just the dimensions
+        // of the insets (immersive mode can retain their dimensions while hiding the bars).
+        assertTrue("System bar visibility probe requires API 30", android.os.Build.VERSION.SDK_INT >= 30);
+        long deadline = SystemClock.elapsedRealtime() + 3500;
+        AtomicBoolean visible = new AtomicBoolean();
+        while (SystemClock.elapsedRealtime() < deadline) {
+            test.runOnMainSync(() -> {
+                WindowInsets insets = player.getWindow().getDecorView().getRootWindowInsets();
+                visible.set(insets != null && insets.isVisible(WindowInsets.Type.statusBars())
+                        && insets.isVisible(WindowInsets.Type.navigationBars()));
+            });
+            if (visible.get()) return;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Player status or navigation bar not visible");
     }
 
     private void tapVisibleClose(PlaybackActivity player) throws Exception {
