@@ -3,15 +3,7 @@ evidence=.mobile-qa/evidence
 trap 'adb logcat -d -b crash > "$evidence/crash.txt" || true' EXIT
 
 adb shell getprop ro.product.cpu.abilist | tee "$evidence/abilist.txt"
-apks=()
-for candidate in .mobile-qa/MobTube-x86_64.apk .mobile-qa/MobTube-x86.apk .mobile-qa/MobTube-universal.apk; do
-  [[ ! -f "$candidate" ]] || apks+=("$candidate")
-done
-installed=false
-for candidate in "${apks[@]}"; do
-  if adb install "$candidate"; then installed=true; break; fi
-done
-[[ "$installed" == true ]]
+adb install .mobile-qa/install/MobTube-arm64-debug.apk
 
 adb shell wm size 1080x2340
 adb shell wm density 480

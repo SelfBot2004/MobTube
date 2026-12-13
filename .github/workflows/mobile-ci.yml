@@ -85,6 +85,12 @@ jobs:
       - name: Test the optional official watch handoff on host
         run: python3 scripts/test-watch-handoff.py
 
+      - name: Test candidate receipt guards on host
+        shell: bash
+        run: |
+          python3 scripts/test-release-receipt.py
+          bash scripts/test-attestation-host.sh
+
       - name: Build MobTube debug APK
         working-directory: upstream
         shell: bash
@@ -129,36 +135,25 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          apks=(upstream/smarttubetv/build/outputs/apk/stmobile/debug/*.apk)
+          apks=(upstream/smarttubetv/build/outputs/apk/stmobile/debug/*[_-]universal.apk)
+          [[ ${#apks[@]} == 1 ]]
+          apk="${apks[0]}"
           files=("$ANDROID_HOME"/build-tools/*/aapt)
           aapt="$(printf '%s\n' "${files[@]}" | sort -V | tail -n 1)"
           [[ -x "$aapt" ]]
           mkdir -p .mobile-qa/install .mobile-qa/evidence
-          for apk in "${apks[@]}"; do
-            badging="$("$aapt" dump badging "$apk")"
-            grep -Fq "package: name='$MOBTUBE_PACKAGE'" <<< "$badging"
-            grep -Fq "launchable-activity: name='$MOBTUBE_LAUNCHER'" <<< "$badging"
-            if grep -Eq "^uses-feature: name='android.software.leanback'" <<< "$badging"; then
-              echo "::error::The phone APK unexpectedly requires Android TV."
-              exit 1
-            fi
-            "${aapt%/*}/apksigner" verify "$apk"
-            python3 scripts/check-playback-qa-dex.py "$apk"
-            name="$(basename "$apk")"
-            case "$name" in
-              *_arm64-v8a.apk|*-arm64-v8a.apk) cp "$apk" .mobile-qa/install/MobTube-arm64-debug.apk ;;
-              *_x86.apk|*-x86.apk) cp "$apk" .mobile-qa/MobTube-x86.apk ;;
-              *_x86_64.apk|*-x86_64.apk) cp "$apk" .mobile-qa/MobTube-x86_64.apk ;;
-              *_universal.apk|*-universal.apk)
-                cp "$apk" .mobile-qa/MobTube-universal.apk
-                if [[ ! -e .mobile-qa/install/MobTube-arm64-debug.apk ]] &&
-                    grep -Eq "^native-code:.*'arm64-v8a'" <<< "$badging"; then
-                  cp "$apk" .mobile-qa/install/MobTube-arm64-debug.apk
-                fi
-              ;;
-            esac
-          done
-          grep -Eq "^native-code:.*'arm64-v8a'" < <("$aapt" dump badging .mobile-qa/install/MobTube-arm64-debug.apk)
+          badging="$("$aapt" dump badging "$apk")"
+          grep -Fq "package: name='$MOBTUBE_PACKAGE'" <<< "$badging"
+          grep -Fq "launchable-activity: name='$MOBTUBE_LAUNCHER'" <<< "$badging"
+          grep -Eq "^native-code:.*'arm64-v8a'" <<< "$badging"
+          if grep -Eq "^uses-feature: name='android.software.leanback'" <<< "$badging"; then
+            echo "::error::The phone APK unexpectedly requires Android TV."
+            exit 1
+          fi
+          "${aapt%/*}/apksigner" verify "$apk"
+          python3 scripts/check-playback-qa-dex.py "$apk"
+          # Smoke tests install this exact universal package; no alternate split.
+          cp -- "$apk" .mobile-qa/install/MobTube-arm64-debug.apk
           (
             cd .mobile-qa/install
             sha256sum MobTube-arm64-debug.apk > SHA256SUMS
@@ -204,10 +199,19 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
-      - name: Upload first-frame-checked ARM64 debug APK
+      - name: Require exact installed bytes and a same-run live controls receipt
+        id: release_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/verify-release-receipt.py
+          echo 'verified=true' >> "$GITHUB_OUTPUT"
+
+      - name: Upload emulator-verified ARM64-capable debug APK
+        if: steps.release_gate.outputs.verified == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: MobTube-arm64-debug-first-frame-checked
+          name: MobTube-arm64-debug-emulator-verified
           path: .mobile-qa/install/*
           if-no-files-found: error
           include-hidden-files: true

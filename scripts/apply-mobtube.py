@@ -472,9 +472,13 @@ add_stall_hook(playback_activity, "beginMobTubeFormatNotice", [
         noticeFill.setColor(0xED18202A);
         noticeFill.setCornerRadius(Math.round(10 * density));
         notice.setBackground(noticeFill);
-        overlay.addView(notice, new android.widget.FrameLayout.LayoutParams(
+        android.widget.FrameLayout.LayoutParams noticeParams = new android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                android.view.Gravity.CENTER));
+                android.view.Gravity.CENTER);
+        // Keep the existing center spinner visible and give long text side gutters.
+        noticeParams.topMargin = Math.round(54 * density);
+        noticeParams.leftMargin = noticeParams.rightMargin = gap * 2;
+        overlay.addView(notice, noticeParams);
         notice.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(android.view.View view) {}
             @Override public void onViewDetachedFromWindow(android.view.View view) {

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+rm -f .mobile-qa/evidence/installed-apk-sha256.txt .mobile-qa/live-controls.json
 bash scripts/smoke-mobile.sh
 smoke=$?
 if ! adb shell pm path com.selfbot2004.mobtube | grep -q '^package:'; then
@@ -27,5 +28,8 @@ fi
 # Independent Close routing check, after the original Back/live and local AVC checks.
 # It installs nothing, uses the same test APK if present, and never changes release gates.
 python3 scripts/probe-empty-player-close.py >.mobile-qa/evidence/empty-player-close.txt
-printf 'QA exit status: smoke=%s offline=%s search=%s live_frame=%s\n' "$smoke" "$offline" "$search" "$frame"
-test "$smoke" -eq 0 && test "$offline" -eq 0 && test "$search" -eq 0 && test "$frame" -eq 0
+# Attest after controls/diagnostics so the receipt covers the package that remained installed.
+bash scripts/attest-installed-apk.sh
+identity=$?
+printf 'QA exit status: smoke=%s offline=%s search=%s live_frame=%s installed_identity=%s\n'   "$smoke" "$offline" "$search" "$frame" "$identity"
+test "$smoke" -eq 0 && test "$offline" -eq 0 && test "$search" -eq 0 && test "$frame" -eq 0 && test "$identity" -eq 0
