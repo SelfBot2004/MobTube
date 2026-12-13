@@ -1,5 +1,6 @@
 """Remote-only route on the disposable API 30 Android TV emulator."""
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -46,7 +47,10 @@ if __name__ == "__main__":
             or adb("shell", "pm", "has-feature", "android.software.leanback").strip() != "true"):
         raise SystemExit("Refusing to install outside a dedicated Android TV 11 CI emulator")
 
-    adb("install", sys.argv[1])
+    apks = sorted(Path(sys.argv[1]).glob('*-debug.apk'))
+    if len(apks) != 1:
+        raise SystemExit('Expected exactly one offline debug APK')
+    adb("install", str(apks[0]))
     launch()
     screen("Home", "Open demo item")
     key("KEYCODE_DPAD_DOWN")

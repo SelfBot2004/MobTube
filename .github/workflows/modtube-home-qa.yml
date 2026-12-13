@@ -27,7 +27,7 @@ jobs:
           curl --retry 2 --max-time 120 -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/gradle-8.9-bin.zip"
           printf '%s  %s\n' 'd725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab' "$RUNNER_TEMP/gradle-8.9-bin.zip" | sha256sum --check --strict
           unzip -q "$RUNNER_TEMP/gradle-8.9-bin.zip" -d "$RUNNER_TEMP"
-          sdkmanager "platforms;android-35" "build-tools;34.0.0"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           "$RUNNER_TEMP/gradle-8.9/bin/gradle" --project-dir tv/home --no-daemon assembleDebug
       - name: Enable emulator acceleration
         shell: bash
@@ -44,7 +44,4 @@ jobs:
           profile: tv_1080p
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            apk="$(find tv/home/build/outputs/apk/debug -maxdepth 1 -type f -name '*-debug.apk' -print)"
-            test -f "$apk"
-            python3 tv/home/tool/remote_smoke.py "$apk"
+          script: python3 tv/home/tool/remote_smoke.py tv/home/build/outputs/apk/debug
