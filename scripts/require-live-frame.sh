@@ -39,7 +39,8 @@ import re, sys
 from collections import Counter
 lines = Counter(line.strip() for line in sys.stdin)
 print("log_capture=ok")
-for stage in ("ACTIVITY_ENTRY", "PLAYER_BOUND", "FORMAT_REQUEST", "FORMAT_ERROR", "FORMAT_UNPLAYABLE", "FORMAT_EMPTY"):
+for stage in ("ACTIVITY_ENTRY", "PLAYER_BOUND", "FORMAT_REQUEST", "FORMAT_ERROR", "FORMAT_UNPLAYABLE", "FORMAT_EMPTY",
+              "FORMAT_COMPLETED", "FORMAT_DISPOSED", "FORMAT_VALUE", "FORMAT_NO_TARGET", "FORMAT_HANDOFF"):
     count = lines["STAGE " + stage]
     print(f"stage_{stage}={count}")
 print("first_frame=" + str(lines["FIRST_FRAME"]))

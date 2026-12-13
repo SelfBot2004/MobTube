@@ -138,11 +138,11 @@ if "MobTubePlaybackQa" not in source:
 # Fixed stage labels only. Keep the original behavior and never log media URLs.
 loader = target / "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/VideoLoaderController.java"
 loader_source = loader.read_text()
+def stage(label):
+    return ('if (com.liskovsoft.smartyoutubetv2.common.BuildConfig.DEBUG'
+            ' && getContext() != null && "com.selfbot2004.mobtube".equals(getContext().getPackageName())) '
+            '{ android.util.Log.i("MobTubePlaybackQa", "STAGE ' + label + '"); }')
 if "MobTubePlaybackQa" not in loader_source:
-    def stage(label):
-        return ('if (com.liskovsoft.smartyoutubetv2.common.BuildConfig.DEBUG'
-                ' && getContext() != null && "com.selfbot2004.mobtube".equals(getContext().getPackageName())) '
-                '{ android.util.Log.i("MobTubePlaybackQa", "STAGE ' + label + '"); }')
     for anchor, label in (
         ("        mFormatInfoAction = mediaItemManager.getFormatInfoObserve(video.videoId)", "FORMAT_REQUEST"),
         ("                               mErrorFixerController.runFormatErrorAction(error);", "FORMAT_ERROR"),
@@ -156,4 +156,36 @@ if "MobTubePlaybackQa" not in loader_source:
     if loader_source.count(block) != 1:
         raise SystemExit("Unexpected playability check layout")
     loader_source = loader_source.replace(block, block + "            " + stage("FORMAT_UNPLAYABLE") + "\n", 1)
+    loader.write_text(loader_source)
+
+# Fixed-label lifecycle only; leave scheduling/transport/playback unchanged.
+if "STAGE FORMAT_COMPLETED" not in loader_source:
+    request = "        mFormatInfoAction = mediaItemManager.getFormatInfoObserve(video.videoId)\n"
+    callback = "    private void processFormatInfo(MediaItemFormatInfo formatInfo) {\n"
+    boundary = "    private void reloadVideo(int delayMs) {\n"
+    if any(loader_source.count(a) != 1 for a in (request, callback, boundary)):
+        raise SystemExit("Unexpected format lifecycle layout")
+    loader_source = loader_source.replace(
+        request,
+        request + "                .doOnComplete(() -> { " + stage("FORMAT_COMPLETED") + " })\n"
+        "                .doOnDispose(() -> { " + stage("FORMAT_DISPOSED") + " })\n",
+        1,
+    )
+    before, rest = loader_source.split(callback, 1)
+    handler, after = rest.split(boundary, 1)
+    target_check = "        if (player == null || getVideo() == null) {\n"
+    if handler.count(target_check) != 1:
+        raise SystemExit("Unexpected format handler target guard")
+    handler = handler.replace(target_check, target_check + "            " + stage("FORMAT_NO_TARGET") + "\n", 1)
+    lines = handler.splitlines(keepends=True)
+    for method in ("openMerged", "openDash", "openSabr", "openDashUrl", "openHlsUrl", "openUrlList"):
+        prefix = "player." + method + "("
+        indices = [i for i, line in enumerate(lines) if line.lstrip().startswith(prefix)]
+        if len(indices) != 1:
+            raise SystemExit("Unexpected format handoff: " + method)
+        idx = indices[0]
+        line = lines[idx]
+        indent = line[:len(line) - len(line.lstrip())]
+        lines.insert(idx, indent + stage("FORMAT_HANDOFF") + "\n")
+    loader_source = before + callback + "        " + stage("FORMAT_VALUE") + "\n" + "".join(lines) + boundary + after
     loader.write_text(loader_source)

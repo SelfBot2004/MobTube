@@ -30,6 +30,32 @@ def activity_is_resumed(output, component):
                any(re.search(r"(?:^|\s)" + re.escape(package + "/" + c) + r"(?=\s|[}]|$)", line)
                    for c in variants) for line in output.splitlines())
 
+def window_focus_class(output):
+    """Return a fixed class; never persist a WindowManager title."""
+    focus = re.findall(r"^\s*mCurrentFocus=(.+)$", output, re.MULTILINE)
+    if len(focus) != 1:
+        return "UNAVAILABLE"
+    record = focus[0].strip()
+    if record == "null":
+        return "NONE"
+    match = re.fullmatch(r"Window\{[\da-fA-F]+ u\d+ (.+)\}", record)
+    if not match:
+        return "UNAVAILABLE"
+    label = match.group(1)
+    if label == PLAYER:
+        return "PLAYBACK_ACTIVITY"
+    if label == COMP:
+        return "MOBILE_ACTIVITY"
+    if label == "Splash Screen " + PKG or label.startswith("SnapshotStartingWindow for taskId="):
+        return "STARTING_WINDOW"
+    if label in ("InputMethod", "InputMethodDialog") or label.startswith("com.google.android.inputmethod.latin/"):
+        return "IME"
+    if label.startswith("com.android.systemui/"):
+        return "SYSTEM_UI"
+    if label == PKG or label.startswith(PKG + "/"):
+        return "OTHER_MOBTUBE_WINDOW"
+    return "OTHER_WINDOW"
+
 def matching_card(nodes, title=TITLE):
     return next((n for n in nodes if n.get("package") == PKG
                  and n.get("clickable") == n.get("enabled") == "true"
@@ -60,6 +86,16 @@ def main():
             return current, {label: sum(line.strip() == label for line in lines) for label in back_labels}
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return None, None
+
+    def current_window_focus():
+        try:
+            out = subprocess.check_output(
+                ["adb", "-s", a.serial, "shell", "dumpsys", "window", "windows"],
+                text=True, timeout=3, stderr=subprocess.DEVNULL,
+            )
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            return "UNAVAILABLE"
+        return window_focus_class(out)
 
     def snapshot():
         adb("shell", "uiautomator", "dump", REMOTE)
@@ -157,7 +193,9 @@ def main():
         deadline = time.monotonic() + 40
         seen = set()
         stages = ("ACTIVITY_ENTRY", "PLAYER_BOUND", "FORMAT_REQUEST",
-                  "FORMAT_ERROR", "FORMAT_UNPLAYABLE", "FORMAT_EMPTY")
+                  "FORMAT_ERROR", "FORMAT_UNPLAYABLE", "FORMAT_EMPTY",
+                  "FORMAT_COMPLETED", "FORMAT_DISPOSED", "FORMAT_VALUE",
+                  "FORMAT_NO_TARGET", "FORMAT_HANDOFF")
         while time.monotonic() < deadline:
             pid = adb("shell", "pidof", "-s", PKG).strip()
             if pid.isdecimal():
@@ -174,6 +212,7 @@ def main():
         (a.evidence / "search-first-frame.txt").write_text("rendered\n" if frame else "not-observed\n")
         print("SEARCH_FIRST_FRAME_PASS" if frame else "SEARCH_FIRST_FRAME_NOT_OBSERVED", flush=True)
         back_pid, before_back = back_counters()
+        focus_before = current_window_focus()
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         try:
             wait_resumed(COMP, "search-route-back.txt")
@@ -187,7 +226,8 @@ def main():
                 deltas = {label: after_back[label] - before_back[label] for label in back_labels}
                 back_evidence = "".join(f"{label}={deltas[label]}\n" for label in back_labels)
             try:
-                (a.evidence / "search-delayed-back-markers.txt").write_text(back_evidence)
+                (a.evidence / "search-delayed-back-markers.txt").write_text(
+                    back_evidence + f"FOCUS_BEFORE={focus_before}\nFOCUS_AFTER_WAIT={current_window_focus()}\n")
             except OSError:
                 print("BACK_DIAGNOSTIC_WRITE_UNAVAILABLE", flush=True)
         assert restored_card() is not None, "Back after frame probe did not restore the matching search result"
