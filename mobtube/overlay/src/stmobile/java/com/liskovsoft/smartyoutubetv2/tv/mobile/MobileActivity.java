@@ -442,7 +442,7 @@ public final class MobileActivity extends Activity {
 
     private void showVideoOptions(Video video, String name) {
         boolean saved = local("saved").stream().anyMatch(i -> video.videoId.equals(i.videoId));
-        new AlertDialog.Builder(this).setTitle(name)
+        AlertDialog options = new AlertDialog.Builder(this).setTitle(name)
             .setItems(new String[]{saved ? "Remove from Saved" : "Save video", "Watch on YouTube"}, (dialog, item) -> {
                 if (item == 1) {
                     openOfficialWatch(video.videoId);
@@ -454,7 +454,17 @@ public final class MobileActivity extends Activity {
                 }
                 if (page == Page.SAVED) load(false);
                 Toast.makeText(this, saved ? "Removed" : "Saved", Toast.LENGTH_SHORT).show();
-            }).show();
+            }).create();
+        options.show();
+        android.view.Window window = options.getWindow();
+        if (window != null) {
+            // Match the card palette without replacing the native list, item focus or dismiss behavior.
+            android.graphics.drawable.Drawable stock = window.getDecorView().getBackground();
+            android.graphics.Rect padding = new android.graphics.Rect();
+            if (stock != null) stock.getPadding(padding);
+            window.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(
+                    outline(SURFACE, 18), padding.left, padding.top, padding.right, padding.bottom));
+        }
     }
 
     private void openOfficialWatch(String id) {
