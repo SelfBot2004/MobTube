@@ -8,7 +8,6 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.app.Instrumentation;
-import android.app.UiAutomation;
 import android.content.res.Configuration;
 import android.content.Context;
 import android.content.Intent;
@@ -58,15 +57,20 @@ public final class EmptyPlayerCloseRoutingTest {
 
         boolean landscape = tap && "landscape".equals(
                 InstrumentationRegistry.getArguments().getString("mobtube_close_orientation"));
-        // This is the final orientation case in the disposable offline emulator.
-        // Reinforce the host rotation after UiAutomation connects; the host restores its prior state.
-        if (landscape) {
-            assertTrue("UiAutomation rejected the landscape rotation request",
-                    test.getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_90));
-        }
         int orientation = landscape ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
         MobileActivity mobile = (MobileActivity) test.startActivitySync(
                 new Intent(target, MobileActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        if (landscape) {
+            awaitResumed(MobileActivity.class);
+            // Match the launcher smoke probe: apply the rotation after the phone UI resumes.
+            // The host saved the rotation before starting this final offline emulator case.
+            try (java.io.InputStream output = new android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                    test.getUiAutomation().executeShellCommand("wm user-rotation lock 1"))) {
+                while (output.read() != -1) {
+                    // Drain the command output before checking actual rotation.
+                }
+            }
+        }
         if (tap) {
             // MobileActivity does not consume orientation changes, so it can be recreated
             // while the rotation settles. Hold onto the settled instance before writing DRAFT.
@@ -123,7 +127,11 @@ public final class EmptyPlayerCloseRoutingTest {
                     int width = decor.getWidth(), height = decor.getHeight();
                     boolean boundsMatch = width > 0 && height > 0 && (required == Configuration.ORIENTATION_LANDSCAPE
                             ? width > height : height > width);
-                    if (boundsMatch && activity.getResources().getConfiguration().orientation == required) {
+                    Display display = decor.getDisplay();
+                    boolean displayMatches = required != Configuration.ORIENTATION_LANDSCAPE
+                            || (display != null && display.getRotation() == android.view.Surface.ROTATION_90);
+                    if (boundsMatch && displayMatches
+                            && activity.getResources().getConfiguration().orientation == required) {
                         settled.set(type.cast(activity));
                     }
                 }

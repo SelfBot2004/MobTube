@@ -135,7 +135,7 @@ def main():
             return label
         return window_focus_class(displays, app_uid, windows)
 
-    def save_delayed_back_failure_screenshot():
+    def save_ci_player_screenshot(filename):
         # Public test fixture on the disposable hosted emulator only, never a handset.
         if os.environ.get("GITHUB_ACTIONS") != "true" or not re.fullmatch(r"emulator-[0-9]+", a.serial):
             return
@@ -148,9 +148,9 @@ def main():
                 return
             width, height = struct.unpack(">II", shot[16:24])
             if 0 < width <= 3840 and 0 < height <= 3840:
-                (a.evidence / "search-delayed-back-failure.png").write_bytes(shot)
+                (a.evidence / filename).write_bytes(shot)
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            print("BACK_FAILURE_SCREENSHOT_UNAVAILABLE", flush=True)
+            print("PLAYER_SCREENSHOT_UNAVAILABLE", flush=True)
 
     def snapshot():
         adb("shell", "uiautomator", "dump", REMOTE)
@@ -264,13 +264,15 @@ def main():
             f"stage_{stage}={int('STAGE ' + stage in seen)}\n" for stage in stages))
         (a.evidence / "search-first-frame.txt").write_text("rendered\n" if frame else "not-observed\n")
         print("SEARCH_FIRST_FRAME_PASS" if frame else "SEARCH_FIRST_FRAME_NOT_OBSERVED", flush=True)
+        if not frame and current_window_focus() == "PLAYBACK_ACTIVITY":
+            save_ci_player_screenshot("search-player-stalled.png")
         back_pid, before_back = back_counters()
         focus_before = current_window_focus()
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         try:
             wait_resumed(COMP, "search-route-back.txt")
         except AssertionError:
-            save_delayed_back_failure_screenshot()
+            save_ci_player_screenshot("search-delayed-back-failure.png")
             raise  # Never second-press Back or convert this failure to a pass.
         finally:
             _, after_back = back_counters(back_pid) if back_pid else (None, None)

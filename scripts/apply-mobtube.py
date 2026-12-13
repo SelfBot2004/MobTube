@@ -375,3 +375,125 @@ if "STAGE FORMAT_MONITOR_ACQUIRED" not in service_source:
                         () -> android.util.Log.i("MobTubePlaybackQa", "STAGE FORMAT_LOOKUP_RETURNED"));
 """, 1)
     format_service.write_text(service_source)
+
+# Phone-only waiting feedback. No timeout is sent to playback/network logic.
+playback_view = target / "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/views/PlaybackView.java"
+def add_stall_hook(path, marker, edits):
+    src = path.read_text()
+    if marker in src:
+        return
+    for anchor, replacement in edits:
+        if src.count(anchor) != 1:
+            raise SystemExit("Unexpected slow-format layout in " + path.name + ": " + anchor.strip())
+        src = src.replace(anchor, replacement, 1)
+    path.write_text(src)
+
+progress = "    void showProgressBar(boolean show);"
+add_stall_hook(playback_view, "beginMobTubeFormatNotice", [(progress, progress + """
+    default Runnable beginMobTubeFormatNotice() { return null; }
+""")])
+frag_class = "public class PlaybackFragment extends SeekModePlaybackFragment implements PlaybackView {"
+add_stall_hook(fragment, "beginMobTubeFormatNotice", [(frag_class, frag_class + """
+    @Override
+    public Runnable beginMobTubeFormatNotice() {
+        if (!"stmobile".equals(com.liskovsoft.smartyoutubetv2.tv.BuildConfig.FLAVOR)) return null;
+        android.app.Activity activity = getActivity();
+        return activity instanceof PlaybackActivity
+                ? ((PlaybackActivity) activity).beginMobTubeFormatNotice() : null;
+    }
+""")])
+format_source_marker = "        mFormatInfoAction = formatSource\n"
+format_value = "                .subscribe(this::processFormatInfo,\n"
+add_stall_hook(loader, "beginMobTubeFormatNotice", [
+    (format_source_marker, """        PlaybackView noticeOwner = getPlayer();
+        Runnable finishNotice = noticeOwner == null ? null : noticeOwner.beginMobTubeFormatNotice();
+""" + format_source_marker + """                .doOnTerminate(() -> { if (finishNotice != null) finishNotice.run(); })
+                .doOnDispose(() -> { if (finishNotice != null) finishNotice.run(); })
+"""),
+    (format_value, """                .subscribe(value -> {
+                               if (finishNotice != null) finishNotice.run();
+                               processFormatInfo(value);
+                           },
+"""),
+])
+overlay_add = "        overlay.addView(button, params);\n"
+pause_start = "    protected void onPause() {\n"
+pip_start = "        super.onPictureInPictureModeChanged(isInPictureInPictureMode);\n"
+close_start = "    public void finishReally() {\n"
+activity_field = "    private android.widget.Button mMobTubeClosePlayer;\n"
+add_stall_hook(playback_activity, "beginMobTubeFormatNotice", [
+    (activity_field, activity_field + """
+    private android.widget.TextView mMobTubeFormatNotice;
+    private Object mMobTubeFormatNoticeToken;
+    private Runnable mMobTubeShowFormatNotice;
+    private boolean mMobTubeFormatNoticePaused;
+
+    Runnable beginMobTubeFormatNotice() {
+        if (mMobTubeFormatNotice == null || mMobTubeFormatNoticePaused
+                || isInPictureInPictureMode() || isFinishing() || isDestroyed()) return null;
+        clearMobTubeFormatNotice();
+        final Object token = new Object();
+        mMobTubeFormatNoticeToken = token;
+        mMobTubeShowFormatNotice = () -> {
+            if (mMobTubeFormatNoticeToken == token && !mMobTubeFormatNoticePaused
+                    && !isInPictureInPictureMode() && !isFinishing() && !isDestroyed()) {
+                mMobTubeFormatNotice.setVisibility(android.view.View.VISIBLE);
+            }
+        };
+        mMobTubeFormatNotice.postDelayed(mMobTubeShowFormatNotice, 18_000);
+        java.lang.ref.WeakReference<PlaybackActivity> owner = new java.lang.ref.WeakReference<>(this);
+        return () -> {
+            PlaybackActivity activity = owner.get();
+            if (activity != null) activity.runOnUiThread(() -> {
+                if (activity.mMobTubeFormatNoticeToken == token) activity.clearMobTubeFormatNotice();
+            });
+        };
+    }
+
+    private void clearMobTubeFormatNotice() {
+        mMobTubeFormatNoticeToken = null;
+        if (mMobTubeFormatNotice != null) {
+            if (mMobTubeShowFormatNotice != null) mMobTubeFormatNotice.removeCallbacks(mMobTubeShowFormatNotice);
+            mMobTubeFormatNotice.setVisibility(android.view.View.GONE);
+        }
+        mMobTubeShowFormatNotice = null;
+    }
+"""),
+    (overlay_add, overlay_add + """
+        android.widget.TextView notice = new android.widget.TextView(this);
+        notice.setText("Video is taking longer than usual");
+        notice.setTextColor(android.graphics.Color.WHITE);
+        notice.setTextSize(14);
+        notice.setGravity(android.view.Gravity.CENTER);
+        notice.setPadding(gap * 2, gap, gap * 2, gap);
+        notice.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        notice.setVisibility(android.view.View.GONE);
+        android.graphics.drawable.GradientDrawable noticeFill = new android.graphics.drawable.GradientDrawable();
+        noticeFill.setColor(0xED18202A);
+        noticeFill.setCornerRadius(Math.round(10 * density));
+        notice.setBackground(noticeFill);
+        overlay.addView(notice, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER));
+        notice.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(android.view.View view) {}
+            @Override public void onViewDetachedFromWindow(android.view.View view) {
+                clearMobTubeFormatNotice();
+            }
+        });
+        mMobTubeFormatNotice = notice;
+"""),
+    ("    @Override\n" + pause_start, """    @Override
+    protected void onResume() {
+        mMobTubeFormatNoticePaused = false;
+        super.onResume();
+    }
+
+    @Override
+""" + pause_start + """        mMobTubeFormatNoticePaused = true;
+        clearMobTubeFormatNotice();
+"""),
+    (pip_start, pip_start + "        if (isInPictureInPictureMode) clearMobTubeFormatNotice();\n"),
+    (close_start, close_start + "        clearMobTubeFormatNotice();\n"),
+    ("    public void finish() {\n", "    public void finish() {\n        clearMobTubeFormatNotice();\n"),
+])
