@@ -24,5 +24,8 @@ if [[ "${MOBTUBE_AVC_BUILD_OUTCOME:-success}" == success ]]; then
 else
   echo 'LOCAL_AVC_NOT_RUN: instrumentation APK build failed' >.mobile-qa/evidence/offline-renderer.txt
 fi
+# Independent Close routing check, after the original Back/live and local AVC checks.
+# It installs nothing, uses the same test APK if present, and never changes release gates.
+python3 scripts/probe-empty-player-close.py >.mobile-qa/evidence/empty-player-close.txt
 printf 'QA exit status: smoke=%s offline=%s search=%s live_frame=%s\n' "$smoke" "$offline" "$search" "$frame"
 test "$smoke" -eq 0 && test "$offline" -eq 0 && test "$search" -eq 0 && test "$frame" -eq 0

@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Run isolated empty-player Close routing on the disposable CI emulator."""
+import re
+import subprocess
+import time
+
+PKG = "com.selfbot2004.mobtube"
+TEST = PKG + ".test"
+RUNNER = TEST + "/androidx.test.runner.AndroidJUnitRunner"
+CASE = "com.liskovsoft.smartyoutubetv2.tv.mobile.EmptyPlayerCloseRoutingTest"
+ADB_ERRORS = (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired)
+
+
+def adb(*cmd, timeout=8):
+    return subprocess.check_output(["adb", *cmd], text=True, timeout=timeout, stderr=subprocess.DEVNULL)
+
+
+def main():
+    devices = [line.split() for line in adb("devices").splitlines()[1:] if line.strip()]
+    if len(devices) != 1 or len(devices[0]) != 2 or devices[0][1] != "device" or not re.fullmatch(r"emulator-\d+", devices[0][0]):
+        print("EMPTY_PLAYER_CLOSE_NOT_RUN: dedicated emulator required")
+        return
+    serial = devices[0][0]
+
+    def shell(*cmd, timeout=8):
+        return adb("-s", serial, "shell", *cmd, timeout=timeout)
+
+    if shell("getprop", "ro.kernel.qemu").strip() != "1":
+        print("EMPTY_PLAYER_CLOSE_NOT_RUN: emulator identity not verified")
+        return
+    if not any(line.startswith("package:") for line in shell("pm", "path", TEST).splitlines()):
+        print("EMPTY_PLAYER_CLOSE_NOT_RUN: instrumentation APK unavailable")
+        return
+    prior = {key: shell("settings", "get", "global", key).strip() for key in ("wifi_on", "mobile_data")}
+    if any(value not in {"0", "1"} for value in prior.values()):
+        print("EMPTY_PLAYER_CLOSE_NOT_RUN: network state cannot be restored safely")
+        return
+
+    result = "EMPTY_PLAYER_CLOSE_NOT_RUN: disconnected emulator could not be verified"
+    cleanup_failed = False
+    try:
+        shell("am", "force-stop", PKG)
+        shell("svc", "wifi", "disable")
+        shell("svc", "data", "disable")
+        for _ in range(10):
+            dump = shell("dumpsys", "connectivity")
+            if re.search(r"^\s*Active default network:\s*none\s*$", dump, re.MULTILINE):
+                break
+            time.sleep(0.5)
+        else:
+            return
+        result = "EMPTY_PLAYER_CLOSE_NOT_PASSED: instrumentation did not report one passing test"
+        out = shell("am", "instrument", "-w", "-e", "class", CASE, RUNNER, timeout=45)
+        if re.search(r"^OK \(1 test\)\s*$", out, re.MULTILINE):
+            result = "EMPTY_PLAYER_CLOSE_PASS: same mobile Activity and draft; empty player destroyed"
+    except ADB_ERRORS:
+        result = "EMPTY_PLAYER_CLOSE_NOT_PASSED: emulator or instrumentation command failed"
+    finally:
+        try:
+            shell("am", "force-stop", PKG)
+        except ADB_ERRORS:
+            # Don't reconnect the disposable emulator if the test app could still be active.
+            cleanup_failed = True
+        else:
+            for setting, service in (("wifi_on", "wifi"), ("mobile_data", "data")):
+                try:
+                    shell("svc", service, "enable" if prior[setting] == "1" else "disable")
+                except ADB_ERRORS:
+                    cleanup_failed = True
+        print(result)
+        if cleanup_failed:
+            print("EMPTY_PLAYER_CLOSE_CLEANUP_WARNING: emulator state restoration incomplete")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ADB_ERRORS:
+        print("EMPTY_PLAYER_CLOSE_NOT_RUN: emulator preflight failed")
