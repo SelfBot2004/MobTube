@@ -2,7 +2,8 @@ name: MobTube mobile QA
 
 on:
   push:
-    branches-ignore: [work/modtube-dads-tv]
+    # Each app variant has its own verification workflow.
+    branches-ignore: [work/modtube-dads-tv, 'work/apps-dads-*']
     paths:
       - ".github/workflows/mobile-ci.yml"
       - "mobtube/**"
