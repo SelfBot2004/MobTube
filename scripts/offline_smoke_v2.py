@@ -163,6 +163,23 @@ def watch_menu_offline():
                  "Saved menu keeps Remove and the explicit outbound action")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(top_mobile, "dismissal returns to MobTube on Saved")
+
+        # The same Save action must not replace an unreadable Saved value.
+        adb("shell", "am", "force-stop", PKG)
+        xml.find("./string[@name='saved']").text = "["
+        corrupt = ET.tostring(xml, encoding="utf-8", xml_declaration=True)
+        transfer(corrupt)
+        cold_start()
+        tap("Recent")
+        wait_for(lambda: require_more() is not None, "Recent still works with unreadable Saved")
+        tap(more)
+        wait_for(lambda: top_mobile() and seen("Save video"), "Save remains reachable on the Recent card")
+        tap("Save video")
+        tap("Saved")
+        wait_for(lambda: top_mobile() and seen("Nothing saved yet"),
+                 "failed Save leaves the unreadable list unchanged")
+        assert capture() == corrupt, "failed Save rewrote unreadable preference bytes"
+        print("PASS: unreadable Saved preference preserved byte-for-byte", flush=True)
     finally:
         adb("shell", "am", "force-stop", PKG)
         if before is None:

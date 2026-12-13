@@ -447,7 +447,10 @@ public final class MobileActivity extends Activity {
                     openOfficialWatch(video.videoId);
                     return;
                 }
-                remember("saved", video, saved);
+                if (!remember("saved", video, saved)) {
+                    Toast.makeText(this, "Saved couldn’t be read. Your list was left unchanged.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 if (page == Page.SAVED) load(false);
                 Toast.makeText(this, saved ? "Removed" : "Saved", Toast.LENGTH_SHORT).show();
             }).show();
@@ -508,13 +511,20 @@ public final class MobileActivity extends Activity {
         return list;
     }
 
-    private void remember(String key, Video video, boolean remove) {
-        if (!WatchLink.validId(video.videoId)) return;
-        List<MobileLibraryRecords.Entry> items = localEntries(key);
+    private boolean remember(String key, Video video, boolean remove) {
+        if (!WatchLink.validId(video.videoId)) return false;
+        String raw;
+        try {
+            raw = library.getString(key, "[]");
+        } catch (ClassCastException unreadable) {
+            return false;
+        }
         MobileLibraryRecords.Entry incoming = new MobileLibraryRecords.Entry(video.videoId, video.title,
             video.secondTitle == null ? null : video.secondTitle.toString());
-        MobileLibraryRecords.remember(items, incoming, remove);
-        library.edit().putString(key, MobileLibraryRecords.encode(items)).apply();
+        String updated = MobileLibraryRecords.mutate(raw, incoming, remove);
+        if (updated == null) return false;
+        library.edit().putString(key, updated).apply();
+        return true;
     }
 
     @Override public void onBackPressed() {

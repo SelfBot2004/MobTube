@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.mobile;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -28,22 +29,61 @@ final class MobileLibraryRecords {
     }
 
     static List<Entry> decode(String raw) {
-        List<Entry> result = new ArrayList<>();
-        if (raw == null || raw.length() > MAX_RAW_CHARS) return result;
-        Set<String> seen = new HashSet<>();
+        if (raw == null || raw.length() > MAX_RAW_CHARS) return new ArrayList<>();
         try {
-            JSONArray data = new JSONArray(raw);
-            for (int i = 0; i < data.length() && result.size() < MAX_ITEMS; i++) {
-                JSONObject item = data.optJSONObject(i);
-                if (item == null) continue;
-                String id = stringField(item, "id");
-                if (!WatchLink.validId(id) || !seen.add(id)) continue;
-                result.add(new Entry(id, stringField(item, "title"), stringField(item, "meta")));
-            }
+            return decodeItems(new JSONArray(raw));
         } catch (JSONException ignored) {
             // A malformed list does not prevent the screen or the other list from opening.
+            return new ArrayList<>();
+        }
+    }
+
+    private static List<Entry> decodeItems(JSONArray source) {
+        List<Entry> result = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < source.length() && result.size() < MAX_ITEMS; i++) {
+            JSONObject item = source.optJSONObject(i);
+            if (item == null) continue;
+            String id = stringField(item, "id");
+            if (!WatchLink.validId(id) || !seen.add(id)) continue;
+            result.add(new Entry(id, stringField(item, "title"), stringField(item, "meta")));
         }
         return result;
+    }
+
+    /** Null means leave the previous value untouched, never replace it with an empty list. */
+    static String mutate(String raw, Entry incoming, boolean remove) {
+        if (raw == null || raw.length() > MAX_RAW_CHARS || raw.indexOf('\0') >= 0
+                || !WatchLink.validId(incoming.id)) return null;
+        try {
+            String trimmed = raw.trim();
+            if (trimmed.isEmpty() || trimmed.charAt(0) != '[') return null;
+            JSONTokener parser = new JSONTokener(trimmed);
+            Object value = parser.nextValue();
+            if (!(value instanceof JSONArray) || parser.more()) return null;
+            JSONArray source = (JSONArray) value;
+            if (source.length() > MAX_ITEMS) return null;
+            Set<String> ids = new HashSet<>();
+            for (int i = 0; i < source.length(); i++) {
+                JSONObject item = source.optJSONObject(i);
+                if (item == null) return null;
+                String id = stringField(item, "id");
+                if (!WatchLink.validId(id) || !ids.add(id)
+                        || (item.has("title") && !(item.opt("title") instanceof String))
+                        || (item.has("meta") && !(item.opt("meta") instanceof String))
+                        || stringField(item, "title").length() > MAX_FIELD_CHARS
+                        || stringField(item, "meta").length() > MAX_FIELD_CHARS) return null;
+                for (java.util.Iterator<String> keys = item.keys(); keys.hasNext();) {
+                    String key = keys.next();
+                    if (!"id".equals(key) && !"title".equals(key) && !"meta".equals(key)) return null;
+                }
+            }
+            List<Entry> entries = decodeItems(source);
+            remember(entries, incoming, remove);
+            return encode(entries);
+        } catch (JSONException ignored) {
+            return null;
+        }
     }
 
     static void remember(List<Entry> entries, Entry incoming, boolean remove) {
