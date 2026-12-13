@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Dedicated MobTube emulator QA; toggles network and restores prior state."""
 import argparse
+import json
+import re
 import struct
 from collections import Counter
 import subprocess
@@ -75,6 +77,102 @@ def cold_start():
     wait_for(top_mobile, "MobileActivity is foreground")
     wait_for(lambda: seen("Search videos"), "phone search UI visible")
 
+
+def validate_more_bounds(node, dpi):
+    assert node.get("package") == PKG
+    assert node.get("class") == "android.widget.Button"
+    assert all(node.get(state) == "true" for state in ("enabled", "clickable", "focusable"))
+    m = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    assert m is not None, "More has no visible bounds"
+    x1, y1, x2, y2 = map(int, m.groups())
+    minimum = (48 * dpi + 159) // 160
+    assert x2 - x1 >= minimum and y2 - y1 >= minimum, "More is below the 48dp touch target"
+    return x2 - x1, y2 - y1
+
+def watch_menu_offline():
+    assert all(adb("shell", "settings", "get", "global", setting).strip() == "0"
+               for setting in ("wifi_on", "mobile_data")), "Watch menu test requires offline state"
+    prefs = "shared_prefs/mobtube_library_v1.xml"
+    label = "MobTube local QA card"
+    record_id = "aqz-KE-bpKQ"
+    more = "More options for " + label
+    shell = ["adb", "-s", args.serial]
+    before = None
+
+    def transfer(payload):
+        # Positional shell args are fixed; XML bytes are read from stdin, not evaluated.
+        subprocess.run([*shell, "shell", "-T",
+                        f"run-as {PKG} sh -c 'umask 077; mkdir -p shared_prefs && cat > {prefs}'"],
+                       input=payload, check=True, timeout=20)
+
+    def capture():
+        return subprocess.check_output([*shell, "exec-out", "run-as", PKG, "cat", prefs], timeout=20)
+
+    def require_more():
+        return next((n for n in dump() if n.get("content-desc") == more and n.get("package") == PKG), None)
+
+    adb("shell", "am", "force-stop", PKG)
+    exists = adb("shell", f"run-as {PKG} sh -c 'if test -f {prefs}; then echo present; else echo absent; fi'").strip()
+    assert exists in {"present", "absent"}, "Cannot snapshot emulator library"
+    backup = adb("shell", f"run-as {PKG} sh -c 'if test -f {prefs}.bak; then echo present; else echo absent; fi'").strip()
+    assert backup == "absent", "Existing library rollback file must be left intact"
+    if exists == "present":
+        before = capture()
+    xml = ET.Element("map")
+    ET.SubElement(xml, "string", name="recent").text = json.dumps([{"id": record_id, "title": label, "meta": ""}])
+    ET.SubElement(xml, "string", name="saved").text = "[]"
+    try:
+        transfer(ET.tostring(xml, encoding="utf-8", xml_declaration=True))
+        cold_start()
+        tap("Saved")
+        wait_for(lambda: seen("Nothing saved yet"), "fixture starts with empty Saved")
+        tap("Recent")
+        wait_for(lambda: require_more() is not None, "local Recent card exposes visible More")
+        dpi_rows = re.findall(r"^(?:Override|Physical) density:\s*(\d+)$",
+                              adb("shell", "wm", "density"), re.M)
+        assert dpi_rows, "Could not measure Android density"
+        validate_more_bounds(require_more(), int(dpi_rows[-1]))
+        print("PASS: accessible, enabled More is at least 48dp in both dimensions", flush=True)
+        tap(more)
+        wait_for(lambda: top_mobile() and seen("Save video") and seen("Watch on YouTube"),
+                 "More opens the menu in MobTube; external entry is opt-in")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(lambda: top_mobile() and require_more() is not None and not seen("Watch on YouTube"),
+                 "dismissing the menu stays in MobTube and leaves the local card")
+        tap(more)
+        wait_for(lambda: top_mobile() and seen("Save video"), "dismissal did not save the card")
+        tap("Save video")
+        wait_for(top_mobile, "Save does not leave MobTube")
+        tap("Saved")
+        wait_for(lambda: require_more() is not None, "existing Save action puts the card in Saved")
+
+        def persisted():
+            value = ET.fromstring(capture()).find("./string[@name='saved']")
+            try:
+                entries = json.loads(value.text) if value is not None and value.text is not None else []
+            except json.JSONDecodeError:
+                return False
+            return bool(entries) and entries[0]["id"] == record_id
+
+        wait_for(persisted, "Save persisted the same local video ID")
+        cold_start()
+        tap("Saved")
+        wait_for(lambda: require_more() is not None, "saved card still exists after restart")
+        tap(more)
+        wait_for(lambda: top_mobile() and seen("Remove from Saved") and seen("Watch on YouTube"),
+                 "Saved menu keeps Remove and the explicit outbound action")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for(top_mobile, "dismissal returns to MobTube on Saved")
+    finally:
+        adb("shell", "am", "force-stop", PKG)
+        if before is None:
+            adb("shell", f"run-as {PKG} rm -f {prefs} {prefs}.bak")
+        else:
+            # Remove SharedPreferences' stale rollback file only inside the QA sandbox.
+            adb("shell", f"run-as {PKG} rm -f {prefs}.bak")
+            transfer(before)
+        print("Restored original emulator library state.", flush=True)
+
 if not args.serial.startswith("emulator-") or adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
     raise SystemExit("Refusing to change network state on non-emulator device.")
 
@@ -103,7 +201,9 @@ try:
     tap("Saved")
     stay_saved()
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    watch_menu_offline()
     if args.online_qa:
+        cold_start()
         search("Big Buck Bunny")
         wait_for(lambda: seen("Search couldn’t load"), "known public title fails cleanly while offline")
         restore_network()
