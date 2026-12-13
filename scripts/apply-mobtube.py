@@ -333,3 +333,45 @@ if "STAGE FORMAT_MAIN_HEARTBEAT" not in loader_source:
         mFormatInfoAction = formatSource
 """, 1)
     loader.write_text(loader_source)
+
+# Split the observed pending worker into monitor wait vs serialized lookup. Only the
+# debug-phone overload passes callbacks; all normal lookups use the existing two-arg API.
+format_wrapper = target / "MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/FormatInfoWrapper.kt"
+wrapper_source = format_wrapper.read_text()
+if "onLookupReturned: Runnable?" not in wrapper_source:
+    start = "    fun getFormatInfo(videoId: String?, clickTrackingParams: String?): MediaItemFormatInfo? {\n"
+    next_method = "    @JvmStatic\n    fun switchNextClient(force: Boolean) {"
+    if wrapper_source.count(start) != 1 or wrapper_source.count(next_method) != 1:
+        raise SystemExit("Unexpected serialized format layout")
+    before, rest = wrapper_source.split(start, 1)
+    lookup, after = rest.split(next_method, 1)
+    for anchor, label in (
+        ("            synchronized(lock) {\n", "                onMonitorAcquired?.run()\n"),
+        ("                checkSigned()\n", "                onLookupPrepared?.run()\n"),
+        ("                val formatInfo = firstPlayable(videoId, clickTrackingParams)\n",
+         "                onLookupReturned?.run()\n"),
+    ):
+        if lookup.count(anchor) != 1:
+            raise SystemExit("Unexpected serialized format phase")
+        lookup = lookup.replace(anchor, anchor + label, 1)
+    wrapper_source = before + """    fun getFormatInfo(videoId: String?, clickTrackingParams: String?): MediaItemFormatInfo? =
+        getFormatInfo(videoId, clickTrackingParams, null, null, null)
+
+    @JvmStatic
+    fun getFormatInfo(videoId: String?, clickTrackingParams: String?, onMonitorAcquired: Runnable?,
+                      onLookupPrepared: Runnable?, onLookupReturned: Runnable?): MediaItemFormatInfo? {
+""" + lookup + next_method + after
+    format_wrapper.write_text(wrapper_source)
+service_source = format_service.read_text()
+if "STAGE FORMAT_MONITOR_ACQUIRED" not in service_source:
+    anchor = "            onWorkerEnter.run();\n            try {\n                return getFormatInfo(videoId);\n"
+    if service_source.count(anchor) != 1:
+        raise SystemExit("Unexpected diagnostic format worker call")
+    service_source = service_source.replace(anchor, """            onWorkerEnter.run();
+            try {
+                return FormatInfoWrapper.getFormatInfo(videoId, null,
+                        () -> android.util.Log.i("MobTubePlaybackQa", "STAGE FORMAT_MONITOR_ACQUIRED"),
+                        () -> android.util.Log.i("MobTubePlaybackQa", "STAGE FORMAT_LOOKUP_PREPARED"),
+                        () -> android.util.Log.i("MobTubePlaybackQa", "STAGE FORMAT_LOOKUP_RETURNED"));
+""", 1)
+    format_service.write_text(service_source)

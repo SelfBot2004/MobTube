@@ -255,7 +255,8 @@ def main():
                   "FORMAT_ERROR", "FORMAT_UNPLAYABLE", "FORMAT_EMPTY",
                   "FORMAT_COMPLETED", "FORMAT_DISPOSED", "FORMAT_VALUE",
                   "FORMAT_NO_TARGET", "FORMAT_HANDOFF", "FORMAT_WORKER_ENTER",
-                  "FORMAT_WORKER_EXIT", "FORMAT_MAIN_HEARTBEAT")
+                  "FORMAT_WORKER_EXIT", "FORMAT_MAIN_HEARTBEAT", "FORMAT_MONITOR_ACQUIRED",
+                  "FORMAT_LOOKUP_PREPARED", "FORMAT_LOOKUP_RETURNED")
         while time.monotonic() < deadline:
             pid = adb("shell", "pidof", "-s", PKG).strip()
             if pid.isdecimal():
