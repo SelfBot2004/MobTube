@@ -15,6 +15,31 @@ def adb(*cmd, timeout=8):
     return subprocess.check_output(["adb", *cmd], text=True, timeout=timeout, stderr=subprocess.DEVNULL)
 
 
+def close_failure_class(out):
+    """Only publish known, fixed labels; avoid raw emulator or instrumentation text."""
+    known = (
+        ("Incorrect player orientation for touch probe", "orientation mismatch"),
+        ("No unique enabled Close player button in the focused app", "button not uniquely visible"),
+        ("Close player target smaller than 48dp", "button under 48dp"),
+        ("Close player target overlaps system bars or the cutout", "button outside safe area"),
+        ("Close player touch could not be injected", "touch injection failed"),
+        ("Close must return to original phone Activity", "wrong return activity"),
+        ("Phone draft missing after Close", "search draft not restored"),
+        ("Empty player still exists after Close", "player not destroyed"),
+        ("Expected resumed PlaybackActivity", "player not resumed"),
+        ("Expected resumed MobileActivity", "phone screen not resumed"),
+        ("Expected original phone Activity resumed", "wrong initial phone activity"),
+        ("Phone search field missing", "search field not found"),
+        ("Network appeared", "network guard failed"),
+        ("Test requires a disconnected emulator", "network guard failed"),
+        ("Cannot verify that this emulator is offline", "network guard unavailable"),
+    )
+    for phrase, label in known:
+        if phrase in out:
+            return label
+    return "instrumentation did not report one passing test"
+
+
 def main():
     devices = [line.split() for line in adb("devices").splitlines()[1:] if line.strip()]
     if len(devices) != 1 or len(devices[0]) != 2 or devices[0][1] != "device" or not re.fullmatch(r"emulator-\d+", devices[0][0]):
@@ -60,6 +85,8 @@ def main():
                     CASE + "#tappingVisibleCloseReturnsToSameMobileActivity", RUNNER, timeout=45)
         if re.search(r"^OK \(1 test\)\s*$", out, re.MULTILINE):
             result = "EMPTY_PLAYER_CLOSE_TOUCH_PASS: visible 48dp button; same mobile Activity and draft; player destroyed"
+        else:
+            result = "EMPTY_PLAYER_CLOSE_TOUCH_NOT_PASSED: " + close_failure_class(out)
         print(result)
         result = "EMPTY_PLAYER_CLOSE_LANDSCAPE_NOT_RUN: emulator rotation state cannot be restored safely"
         rotation = shell("settings", "get", "system", "user_rotation").strip()
@@ -73,6 +100,8 @@ def main():
                     CASE + "#tappingVisibleCloseReturnsToSameMobileActivity", RUNNER, timeout=45)
         if re.search(r"^OK \(1 test\)\s*$", out, re.MULTILINE):
             result = "EMPTY_PLAYER_CLOSE_LANDSCAPE_PASS: visible 48dp button; same mobile Activity and draft; player destroyed"
+        else:
+            result = "EMPTY_PLAYER_CLOSE_LANDSCAPE_NOT_PASSED: " + close_failure_class(out)
     except ADB_ERRORS:
         if result.startswith("EMPTY_PLAYER_CLOSE_LANDSCAPE_"):
             result = "EMPTY_PLAYER_CLOSE_LANDSCAPE_NOT_PASSED: emulator or instrumentation command failed"
