@@ -73,6 +73,7 @@
     announce("Saved list cleared. New videos can be saved again.");
   }
   function announce(message) { status.textContent = message; }
+  function idleControl() { return by("add-sample") || form.querySelector("button"); }
   function button(text, action, label) {
     var b = document.createElement("button");
     b.type = "button"; b.textContent = text; b.addEventListener("click", action);
@@ -99,7 +100,7 @@
     });
     if (typeof focusId === "string") {
       var target = focusId && list.querySelector('[data-video="' + focusId + '"]');
-      (target || input).focus();
+      (target || idleControl()).focus();
     }
   }
   function add(id) {
@@ -135,12 +136,12 @@
     frame.hidden = true; frame.removeAttribute("src"); placeholder.hidden = false;
     placeholder.querySelector("p").textContent = "Select a saved video";
     close.disabled = true; external.disabled = true; preview.disabled = true; current = null;
-    if (restore) ((returnFocus && list.querySelector('[data-video="' + returnFocus + '"]')) || input).focus();
+    if (restore) ((returnFocus && list.querySelector('[data-video="' + returnFocus + '"]')) || idleControl()).focus();
     returnFocus = null;
   }
   function hideFallback() {
     fallback.hidden = true;
-    (external.disabled ? input : external).focus();
+    (external.disabled ? idleControl() : external).focus();
   }
   function openWatch() {
     var video = window.ModTubeVideo.parse(current);
@@ -232,6 +233,5 @@
   saved = read();
   repairUI();
   render();
-  var start = by("add-sample") || input;
-  start.focus();
+  idleControl().focus();
 }());

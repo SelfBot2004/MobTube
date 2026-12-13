@@ -161,9 +161,14 @@ async function add(page, id) {
     assert.equal(await page.evaluate(k => localStorage.getItem(k),storeKey), null, "explicit reset clears its own key");
     assert.equal(await page.evaluate(() => localStorage.getItem("unrelated-qa")), "keep");
     assert.ok(await page.locator(q("storage-notice")).isHidden());
+    assert.ok(await active(page, q("add-sample")), "reset returns focus to a button, not the keyboard");
     await add(page,OTHER);
     await page.reload();
     assert.equal(await page.locator(video(OTHER)).count(),1,"saving persists again after confirmed reset");
+    await page.locator('[aria-label="Remove saved video '+OTHER+'"]').focus();
+    await page.keyboard.press("Enter");
+    assert.ok(await page.locator(q("empty-state")).isVisible(), "removing the only row shows the empty state");
+    assert.ok(await active(page, q("add-sample")), "removing the last row restores keyboard-free focus");
     assert.deepEqual(outbound, [], "local interactions and a mocked handoff must stay offline");
     assert.deepEqual(errorEvents, []);
     console.log("Chromium remote/Back, focus, offline library, scroll, and handoff fallback tests passed.");
