@@ -1,5 +1,13 @@
 # MobTube build and QA status
 
+**Current phone handoff · 13 December 2026**
+
+- **Release blocked; no verified APK.** Candidate `e12dcdea5dd2ac0c71124a592eb11f8f143a0c11` on `work/afk-candidate` is the latest tested phone candidate. The [emulator job](https://github.com/SelfBot2004/MobTube/actions/runs/49125136598/job/151115056138) passed APK build and installed-byte identity, portrait and landscape, Saved/Recent recovery, and live Search → player → Back both immediately and after a wait.
+- Live video did not show a first frame. Advancing live content, pause and seek are not verified. Offline rendering does not count. Physical-device verification is not required; all live checks must pass on the same candidate in the emulator.
+- Repeat checks are paused. An optional official in-app YouTube player, which can show ads, was proposed but not approved or implemented. **Only if approved:** use the real Android app ID for [WebView client identification](https://developers.google.com/youtube/terms/required-minimum-functionality) and keep the [embedded player viewport](https://developers.google.com/youtube/iframe_api_reference#Requirements) at least 200 × 200 CSS pixels, with app controls outside it. On a 360 CSS-pixel screen, a 16:9 player with 16-pixel side gutters is only 184.5 pixels tall, so enforce the height floor. Verify advancing content, pause, seek and Back in-app; a poster, ad or external handoff is not a pass.
+
+## Earlier checkpoints
+
 **19:00 UK checkpoint, 12 December 2026.** The next combined status checkpoint is 21:30 UK; development may continue afterward. The phone release gate is a verified Android APK. Android TV/Google TV is a later adaptive Android build; Dad’s Samsung Tizen build is a separate package and branch.
 
 | Gate | State |
