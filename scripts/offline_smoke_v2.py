@@ -142,7 +142,7 @@ def watch_menu_offline():
 
     def wide_recent_cards():
         nodes = dump()
-        if not any(n.get("package") == PKG and n.get("text") == "Recent"
+        if not any(n.get("package") == PKG and n.get("text") == "Recently opened"
                    and n.get("clickable") == "false" for n in nodes):
             return False
         boxes = []
@@ -166,7 +166,11 @@ def watch_menu_offline():
         restore = ("free",) if automatic == "1" else ("lock", rotation)
         try:
             adb("shell", "wm", "user-rotation", "lock", "1")
-            wait_for(wide_recent_cards, "rotation retains Recent and shows two cards side by side")
+            try:
+                wait_for(wide_recent_cards, "rotation retains Recent and shows two cards side by side", seconds=20)
+            except AssertionError:
+                capture_fixture_screen("recent-offline-landscape-unexpected.png")
+                raise
             capture_fixture_screen("recent-offline-landscape.png")
             node = require_more()
             minimum = (48 * dpi + 159) // 160
