@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Assert a live Search result via the actual phone UI. Does not prove playback."""
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -81,6 +82,10 @@ def app_uid_from_package_list(output):
     values = re.findall(pattern, output, re.MULTILINE)
     return int(values[0]) if len(values) == 1 else None
 
+def ci_failure_screenshot_allowed(serial, github_actions, kernel_qemu):
+    return (github_actions == "true" and kernel_qemu == "1"
+            and re.fullmatch(r"emulator-[0-9]+", serial) is not None)
+
 def matching_card(nodes, title=TITLE):
     return next((n for n in nodes if n.get("package") == PKG
                  and n.get("clickable") == n.get("enabled") == "true"
@@ -129,6 +134,23 @@ def main():
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return label
         return window_focus_class(displays, app_uid, windows)
+
+    def save_delayed_back_failure_screenshot():
+        # Public test fixture on the disposable hosted emulator only, never a handset.
+        if os.environ.get("GITHUB_ACTIONS") != "true" or not re.fullmatch(r"emulator-[0-9]+", a.serial):
+            return
+        try:
+            if not ci_failure_screenshot_allowed(a.serial, os.environ.get("GITHUB_ACTIONS"),
+                                                  adb("shell", "getprop", "ro.kernel.qemu").strip()):
+                return
+            shot = adb("exec-out", "screencap", "-p", binary=True)
+            if not (24 <= len(shot) <= 12_000_000 and shot.startswith(b"\x89PNG\r\n\x1a\n")):
+                return
+            width, height = struct.unpack(">II", shot[16:24])
+            if 0 < width <= 3840 and 0 < height <= 3840:
+                (a.evidence / "search-delayed-back-failure.png").write_bytes(shot)
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            print("BACK_FAILURE_SCREENSHOT_UNAVAILABLE", flush=True)
 
     def snapshot():
         adb("shell", "uiautomator", "dump", REMOTE)
@@ -253,6 +275,9 @@ def main():
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         try:
             wait_resumed(COMP, "search-route-back.txt")
+        except AssertionError:
+            save_delayed_back_failure_screenshot()
+            raise  # Never second-press Back or convert this failure to a pass.
         finally:
             _, after_back = back_counters(back_pid) if back_pid else (None, None)
             if before_back is None or after_back is None or any(
