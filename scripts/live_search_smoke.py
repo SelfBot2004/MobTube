@@ -234,20 +234,12 @@ def main():
                 n.get("text") == "Search results" and n.get("package") == PKG
                 for n in nodes) else None, seconds=18)
 
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        early_back = False
-        try:
-            wait_resumed(COMP, "search-early-back.txt")
-            restored = restored_card()
-            assert restored is not None, "Early Back did not restore the matching result"
-            early_back = True
-        except AssertionError:
-            print("SEARCH_RESULT_EARLY_BACK_FAIL", flush=True)
-        else:
-            print("SEARCH_RESULT_EARLY_BACK_PASS: matching result restored.", flush=True)
-            adb("logcat", "-c")
-            tap(restored)
-            wait_resumed(PLAYER, "search-route-reopen.txt")
+        # Observe this first real video open after force-stop, before an early-Back
+        # probe can leave an asynchronous lookup running in the same process.
+        (a.evidence / "search-probe-order.txt").write_text(
+            "fresh-open/frame/delayed-back/early-back\n")
+        playback_pid = adb("shell", "pidof", "-s", PKG).strip()
+        assert playback_pid.isdecimal(), "Missing MobTube PID for fresh video open"
 
         deadline = time.monotonic() + 40
         seen = set()
@@ -259,11 +251,11 @@ def main():
                   "FORMAT_LOOKUP_PREPARED", "FORMAT_LOOKUP_RETURNED")
         while time.monotonic() < deadline:
             pid = adb("shell", "pidof", "-s", PKG).strip()
-            if pid.isdecimal():
-                lines = adb("logcat", "-d", "--pid=" + pid, "-b", "main", "-v", "raw", "-s", "MobTubePlaybackQa:V", "*:S")
-                seen.update(line.strip() for line in lines.splitlines())
-                if "FIRST_FRAME" in seen:
-                    break
+            assert pid == playback_pid, "MobTube process changed during video frame probe"
+            lines = adb("logcat", "-d", "--pid=" + playback_pid, "-b", "main", "-v", "raw", "-s", "MobTubePlaybackQa:V", "*:S")
+            seen.update(line.strip() for line in lines.splitlines())
+            if "FIRST_FRAME" in seen:
+                break
             time.sleep(1)
         frame = "FIRST_FRAME" in seen
         (a.evidence / "search-log-canary.txt").write_text(
@@ -294,9 +286,21 @@ def main():
                     back_evidence + f"FOCUS_BEFORE={focus_before}\nFOCUS_AFTER_WAIT={current_window_focus()}\n")
             except OSError:
                 print("BACK_DIAGNOSTIC_WRITE_UNAVAILABLE", flush=True)
-        assert restored_card() is not None, "Back after frame probe did not restore the matching search result"
+        restored = restored_card()
+        assert restored is not None, "Back after frame probe did not restore the matching search result"
         print("SEARCH_RESULT_BACK_PASS: matching result restored.", flush=True)
-        assert early_back, "Initial Back failed before the frame wait"
+
+        # Retain the single-press early Back check, now independent of the first-frame evidence.
+        tap(restored)
+        wait_resumed(PLAYER, "search-route-reopen.txt")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        try:
+            wait_resumed(COMP, "search-early-back.txt")
+            assert restored_card() is not None, "Early Back did not restore the matching result"
+        except AssertionError:
+            print("SEARCH_RESULT_EARLY_BACK_FAIL", flush=True)
+            raise
+        print("SEARCH_RESULT_EARLY_BACK_PASS: matching result restored.", flush=True)
         assert frame, "No first video frame after opening the actual Search result"
     finally:
         adb("shell", "rm", "-f", REMOTE)
