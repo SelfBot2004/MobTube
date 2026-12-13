@@ -85,7 +85,8 @@ public final class HomeActivity extends Activity {
                     text("Saved on this TV preview only.", 19, MUTED, false);
                     control(201, "Open saved demo item", () -> openDemo(Screen.SAVED));
                 } else {
-                    text("Nothing saved yet. You can save the demo item from Home.", 19, MUTED, false);
+                    text("Nothing saved yet. Open the offline demo to try saving it.", 19, MUTED, false);
+                    control(203, "Open demo to save", () -> openDemo(Screen.SAVED));
                 }
                 control(202, savedFromDemo ? "Back to demo" : "Return to Home", this::returnFromSaved);
                 break;
@@ -161,7 +162,7 @@ public final class HomeActivity extends Activity {
 
     private void returnFromDemo() {
         screen = demoOrigin;
-        show(demoOrigin == Screen.HOME ? 101 : 201);
+        show(demoOrigin == Screen.HOME ? 101 : saved ? 201 : 203);
     }
 
     @Override public void onBackPressed() {
