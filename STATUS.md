@@ -199,3 +199,8 @@ Do not call player entry a successful playback. Keep the first stable APK separa
 
 - [Run 49115696049](https://github.com/SelfBot2004/MobTube/actions/runs/49115696049) passed baseline and installed-byte checks. The new landscape test expected the tab label “Recent” as the page heading, but the actual screen heading is “Recently opened.” The failed assertion does not establish a UI defect. Fixed the test at `6fb753b`, added a screenshot on mismatch, and verified four host cases covering the visible heading, side-by-side cards, stacked cards and overlap. Android rerun pending.
 - Same live-playback block: lookup prepared but did not return; no APK shared. No approval yet for the optional official player.
+
+### December 13, 14:30 UK: populated landscape design reviewed
+
+- [Run 49118806787](https://github.com/SelfBot2004/MobTube/actions/runs/49118806787) passed the full offline suite: two Recently opened cards stayed side by side through rotation, the More dialog opened and dismissed in-app, and portrait returned to the same list. Both screenshots were reviewed. The menu styling and left navigation read well, but the initial thumbnail row pushed More off-screen and required a scroll. Live lookup still did not return; the APK remains withheld.
+- Candidate `c3cc9c4` caps thumbnails on short, wide phone windows while preserving portrait and taller layouts. Updated the compact landscape test to require the first card's 48 dp More target without scrolling. Java/Python syntax passed; Android screenshot, touch-target and live playback results pending. No approval yet for the optional official player.
