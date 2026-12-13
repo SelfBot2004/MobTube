@@ -209,3 +209,8 @@ Do not call player entry a successful playback. Keep the first stable APK separa
 
 - [Run 49122067721](https://github.com/SelfBot2004/MobTube/actions/runs/49122067721) passed the offline suite. The screenshots show both cards and their More actions on the first screen. The test tapped the first More at its full accessible size, dismissed the menu with Back and restored portrait without leaving Recently opened. The live lookup still did not return; no APK shared.
 - Candidate `e12dcde` adds a direct View saved action only on an unavailable Home feed when the local list is nonempty. The test uses the card actually saved earlier in the same offline session, and requires navigation to Saved without launching playback. Host syntax passes; Android results pending. No approval yet for the optional official player.
+
+### December 13, 15:30 UK: Saved fallback verified; scheduled checks paused
+
+- [Candidate `e12dcde`, run 49125136598](https://github.com/SelfBot2004/MobTube/actions/runs/49125136598) confirmed that Home's explicit View saved shortcut opens the actual previously saved card without launching a player. Compact landscape, offline library safety, Close in both orientations and visible offline video passed. Live Search opens its result and Back works, but the live format lookup still does not return and no first frame or live control receipt exists. No APK shared.
+- Paused recurring QA after the last concrete offline/visual work passed. The optional official in-app player remains a pending product choice; it was not added. If approved, test it as an opt-in path with normal YouTube playback rules and keep the same live gate. Do not rerun the unchanged stalled path merely to refresh status.
