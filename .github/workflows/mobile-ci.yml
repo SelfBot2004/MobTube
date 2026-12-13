@@ -71,6 +71,17 @@ jobs:
             /home/runner/.gradle/caches
             /home/runner/.gradle/wrapper
 
+      # Keep instrumentation dependencies even when the later live playback gate fails.
+      # Key this to the pinned upstream and evaluated Gradle dependency configuration.
+      - name: Restore MobTube Android test dependency cache
+        id: test_dependencies
+        if: github.ref == 'refs/heads/work/afk-candidate'
+        continue-on-error: true
+        uses: actions/cache/restore@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+        with:
+          key: mobtube-android-test-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_SHA }}-${{ hashFiles('upstream/**/build.gradle', 'upstream/gradle/wrapper/gradle-wrapper.properties') }}
+          path: /home/runner/.gradle/caches/modules-2
+
       - name: Test the optional official watch handoff on host
         run: python3 scripts/test-watch-handoff.py
 
@@ -95,6 +106,14 @@ jobs:
           printf '%s  %s\n' '21e9429cfa52ce34f8bf121aa6151bbdb2bd4f8e5ccd42a46c92aa9be8301e69' "$fixture" | sha256sum --check --strict
           cp -- "$fixture" "$dest/mobtube_offline_avc.mp4"
           ./gradlew --no-daemon :smarttubetv:assembleStmobileDebugAndroidTest
+
+      - name: Save verified Android test dependencies before live QA
+        if: github.ref == 'refs/heads/work/afk-candidate' && steps.renderer_diagnostic.outcome == 'success' && steps.test_dependencies.outcome == 'success' && steps.test_dependencies.outputs.cache-hit != 'true' && steps.test_dependencies.outputs.cache-primary-key != ''
+        continue-on-error: true
+        uses: actions/cache/save@9255dc7a253b0ccc959486e2bca901246202afeb # v5.0.1
+        with:
+          key: ${{ steps.test_dependencies.outputs.cache-primary-key }}
+          path: /home/runner/.gradle/caches/modules-2
 
       - name: Record an unavailable local renderer diagnostic
         if: ${{ steps.renderer_diagnostic.outcome == 'failure' }}
