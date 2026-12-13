@@ -1,7 +1,7 @@
 name: ModTube Dads TV QA
 on:
   push:
-    branches: [main, work/modtube-dads-tv]
+    branches: [main, work/modtube-dads-tv, work/apps-dads-saved-conflict]
     paths: ['tv/dads/**', 'scripts/*dads-tv*', '.github/workflows/dads-tv-qa.yml']
   workflow_dispatch:
 permissions:

@@ -169,6 +169,21 @@ async function add(page, id) {
     await page.keyboard.press("Enter");
     assert.ok(await page.locator(q("empty-state")).isVisible(), "removing the only row shows the empty state");
     assert.ok(await active(page, q("add-sample")), "removing the last row restores keyboard-free focus");
+    // Simulate a second app instance changing the same storage after this
+    // page has loaded. Only temporary edits should be possible in this copy.
+    await add(page, ID);
+    await page.evaluate(({k,id}) => localStorage.setItem(k,JSON.stringify([id])),{k:storeKey,id:OTHER});
+    const third = "QATEST00003";
+    await add(page, third);
+    assert.ok(await page.locator(video(third)).count() === 1, "stale Save appears for this session");
+    assert.match(await page.locator(q("storage-warning")).innerText(), /changed elsewhere/i);
+    assert.ok(await page.locator(q("repair-storage")).isHidden(), "a newer valid list cannot be reset as corruption");
+    await page.locator('[aria-label="Remove saved video '+ID+'"]').focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await page.evaluate(k => localStorage.getItem(k),storeKey), JSON.stringify([OTHER]), "stale Save and Remove preserve newer bytes");
+    await page.reload();
+    assert.equal(await page.locator("#saved-list li").count(), 1);
+    assert.equal(await page.locator(video(OTHER)).count(), 1, "reload sees the other instance's saved row");
     assert.deepEqual(outbound, [], "local interactions and a mocked handoff must stay offline");
     assert.deepEqual(errorEvents, []);
     console.log("Chromium remote/Back, focus, offline library, scroll, and handoff fallback tests passed.");

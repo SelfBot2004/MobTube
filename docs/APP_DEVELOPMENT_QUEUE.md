@@ -19,6 +19,7 @@ Baseline: `work/afk-candidate` at `e12dcdea5dd2ac0c71124a592eb11f8f143a0c11` ([e
 Baseline: `work/modtube-dads-tv`; Samsung UE32T4307AKXXU, Tizen web package, not an APK. Desktop/host tests do not establish TV install, remote, or playback. The packaged app uses an explicit official watch-link handoff. No physical device or certificate changes in the automated lane.
 
 - [x] P1: Keep remote focus off the input when removing the last saved row or confirming reset. Add fake-DOM and desktop-browser test cases for neutral focus and deliberate Back.
+- [x] P1: Prevent a stale session overwriting an already changed Saved list; keep local edits temporary and explain reopening. Guard is a snapshot check, not a cross-process transaction.
 - [ ] P1: Extend offline tests for watch-link success, failure, and returning after an app visibility change without moving focus off the originating route.
 - [ ] P1: Validate keyboard-dismissal and large-text contrast in the browser surrogate; do not call it Samsung keyboard support.
 - [ ] P1: Preserve stable IDs and only packaged files. Test archive layout, signature-file presence, version and checksum without claiming cryptographic signing.
