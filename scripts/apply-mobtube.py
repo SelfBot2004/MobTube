@@ -88,6 +88,27 @@ add_back_hook(events_back, overlay_hide, "                        " + back_marke
               "BACK_OVERLAY_CONSUMED")
 
 
+# MobTube phone playback keeps Android's own navigation visible. Do not change the
+# device-wide immersive confirmation or SmartTube's preference for other activities.
+mother_activity = target / "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/MotherActivity.java"
+mother_pref = "        mIsFullscreenModeEnabled = GeneralData.instance(this).isFullscreenModeEnabled();"
+mother_hook = "    private void applyFullscreenModeIfNeeded() {"
+add_back_hook(mother_activity, mother_pref, """        mIsFullscreenModeEnabled = !shouldKeepSystemBarsVisible()
+                && GeneralData.instance(this).isFullscreenModeEnabled();""", "!shouldKeepSystemBarsVisible()")
+add_back_hook(mother_activity, mother_hook, """    protected boolean shouldKeepSystemBarsVisible() {
+        return false;
+    }
+
+""" + mother_hook, "protected boolean shouldKeepSystemBarsVisible()")
+phone_hook = "    @Override\n    protected void initTheme() {"
+add_back_hook(playback_activity, phone_hook, """    @Override
+    protected boolean shouldKeepSystemBarsVisible() {
+        return "stmobile".equals(com.liskovsoft.smartyoutubetv2.tv.BuildConfig.FLAVOR);
+    }
+
+""" + phone_hook, "protected boolean shouldKeepSystemBarsVisible()")
+
+
 # Keep the control scoped to the phone flavor without replacing normal key handling.
 if "private void attachMobTubeClosePlayer()" not in playback_activity.read_text():
     close_source = playback_activity.read_text()
