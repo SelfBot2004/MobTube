@@ -32,7 +32,15 @@ def activity_is_resumed(output, component):
 
 def window_focus_class(output):
     """Return a fixed class; never persist a WindowManager title."""
-    focus = re.findall(r"^\s*mCurrentFocus=(.+)$", output, re.MULTILINE)
+    # Android 14 DisplayContent puts mCurrentFocus under each Display block.
+    display_ids = list(re.finditer(r"^[ \t]*Display: mDisplayId=(\d+)\b[^\n]*$", output, re.MULTILINE))
+    default_displays = [
+        output[header.end():display_ids[i + 1].start() if i + 1 < len(display_ids) else len(output)]
+        for i, header in enumerate(display_ids) if header.group(1) == "0"
+    ]
+    if len(default_displays) != 1:
+        return "UNAVAILABLE"
+    focus = re.findall(r"^[ \t]*mCurrentFocus=(.+)$", default_displays[0], re.MULTILINE)
     if len(focus) != 1:
         return "UNAVAILABLE"
     record = focus[0].strip()
@@ -90,7 +98,7 @@ def main():
     def current_window_focus():
         try:
             out = subprocess.check_output(
-                ["adb", "-s", a.serial, "shell", "dumpsys", "window", "windows"],
+                ["adb", "-s", a.serial, "shell", "dumpsys", "window", "displays"],
                 text=True, timeout=3, stderr=subprocess.DEVNULL,
             )
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
