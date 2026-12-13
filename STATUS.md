@@ -194,3 +194,8 @@ Do not call player entry a successful playback. Keep the first stable APK separa
 
 - [Candidate run 49112730148](https://github.com/SelfBot2004/MobTube/actions/runs/49112730148) verified the pinned offline video visibly drew to the Android screen and its timeline advanced. Both orientation Close checks, offline flow, layout smoke and exact installed APK identity passed. The original live lookup still did not return; no live first frame or release APK. The offline clip used a diagnostic overlay, not the shipping player UI.
 - Candidate `dd9a1b6` adds test-only coverage for two Recent cards across rotation, the landscape More button and menu, and a return to the same Recent screen, with two emulator screenshots for design review. Syntax checked; Android results pending. The proposed optional official player remains unapproved and was not added.
+
+### December 13, 14:00 UK: landscape QA assertion corrected
+
+- [Run 49115696049](https://github.com/SelfBot2004/MobTube/actions/runs/49115696049) passed baseline and installed-byte checks. The new landscape test expected the tab label “Recent” as the page heading, but the actual screen heading is “Recently opened.” The failed assertion does not establish a UI defect. Fixed the test at `6fb753b`, added a screenshot on mismatch, and verified four host cases covering the visible heading, side-by-side cards, stacked cards and overlap. Android rerun pending.
+- Same live-playback block: lookup prepared but did not return; no APK shared. No approval yet for the optional official player.
