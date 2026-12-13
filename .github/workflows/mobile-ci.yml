@@ -90,6 +90,7 @@ jobs:
         run: |
           python3 scripts/test-release-receipt.py
           bash scripts/test-attestation-host.sh
+          python3 scripts/test_live_control_evidence.py
 
       - name: Build MobTube debug APK
         working-directory: upstream

@@ -433,7 +433,8 @@ public final class MobileActivity extends Activity {
         TextView more = button("More", SURFACE, SUBTLE);
         more.setContentDescription("More options for " + name);
         more.setOnClickListener(v -> showVideoOptions(video, name));
-        LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(dp(72), dp(48));
+        // Give the visible touch target a small margin above the 48dp minimum.
+        LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(dp(72), dp(52));
         moreLp.setMargins(0, 0, dp(8), dp(4));
         details.addView(more, moreLp);
         card.addView(details);

@@ -2,6 +2,8 @@
 """Dedicated MobTube emulator QA; toggles network and restores prior state."""
 import argparse
 import json
+import os
+from pathlib import Path
 import re
 import struct
 from collections import Counter
@@ -95,8 +97,10 @@ def validate_more_bounds(node, dpi):
     assert m is not None, "More has no visible bounds"
     x1, y1, x2, y2 = map(int, m.groups())
     minimum = (48 * dpi + 159) // 160
-    assert x2 - x1 >= minimum and y2 - y1 >= minimum, "More is below the 48dp touch target"
-    return x2 - x1, y2 - y1
+    width, height = x2 - x1, y2 - y1
+    assert width >= minimum and height >= minimum, (
+        f"More is below 48dp: visible={width}x{height}px, required={minimum}x{minimum}px at {dpi}dpi")
+    return width, height
 
 def watch_menu_offline():
     assert all(adb("shell", "settings", "get", "global", setting).strip() == "0"
@@ -120,6 +124,20 @@ def watch_menu_offline():
     def require_more():
         return next((n for n in dump() if n.get("content-desc") == more and n.get("package") == PKG), None)
 
+    def capture_fixture_screen(name):
+        # This fixture owns the contents of the screen; never capture a local emulator.
+        if os.environ.get("GITHUB_ACTIONS") != "true" or not re.fullmatch(r"emulator-[0-9]+", args.serial):
+            return
+        try:
+            pic = subprocess.check_output([*shell, "exec-out", "screencap", "-p"], timeout=15)
+            if not (24 <= len(pic) <= 12_000_000 and pic.startswith(b"\x89PNG\r\n\x1a\n")):
+                return
+            width, height = struct.unpack(">II", pic[16:24])
+            if 0 < width <= 3840 and 0 < height <= 3840:
+                (Path(".mobile-qa/evidence") / name).write_bytes(pic)
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            print("Fixture screenshot unavailable", flush=True)
+
     adb("shell", "am", "force-stop", PKG)
     exists = adb("shell", f"run-as {PKG} sh -c 'if test -f {prefs}; then echo present; else echo absent; fi'").strip()
     assert exists in {"present", "absent"}, "Cannot snapshot emulator library"
@@ -140,11 +158,13 @@ def watch_menu_offline():
         dpi_rows = re.findall(r"^(?:Override|Physical) density:\s*(\d+)$",
                               adb("shell", "wm", "density"), re.M)
         assert dpi_rows, "Could not measure Android density"
+        capture_fixture_screen("recent-offline-fixture.png")
         validate_more_bounds(require_more(), int(dpi_rows[-1]))
         print("PASS: accessible, enabled More is at least 48dp in both dimensions", flush=True)
         tap(more)
         wait_for(lambda: top_mobile() and seen("Save video") and seen("Watch on YouTube"),
                  "More opens the menu in MobTube; external entry is opt-in")
+        capture_fixture_screen("recent-offline-more-menu.png")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: top_mobile() and require_more() is not None and not seen("Watch on YouTube"),
                  "dismissing the menu stays in MobTube and leaves the local card")
