@@ -90,6 +90,7 @@ def cold_start():
 
 
 def validate_more_bounds(node, dpi):
+    assert node is not None, "More is not visible"
     assert node.get("package") == PKG
     assert node.get("class") == "android.widget.Button"
     assert all(node.get(state) == "true" for state in ("enabled", "clickable", "focusable"))
@@ -109,6 +110,7 @@ def watch_menu_offline():
     label = "MobTube local QA card"
     record_id = "aqz-KE-bpKQ"
     more = "More options for " + label
+    second_label = "MobTube second QA card"
     shell = ["adb", "-s", args.serial]
     before = None
 
@@ -138,6 +140,57 @@ def watch_menu_offline():
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             print("Fixture screenshot unavailable", flush=True)
 
+    def wide_recent_cards():
+        nodes = dump()
+        if not any(n.get("package") == PKG and n.get("text") == "Recent"
+                   and n.get("clickable") == "false" for n in nodes):
+            return False
+        boxes = []
+        for title in (label, second_label):
+            card = next((n for n in nodes if n.get("package") == PKG
+                         and n.get("content-desc") == title and n.get("clickable") == "true"), None)
+            if card is None:
+                return False
+            m = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", card.get("bounds", ""))
+            if m is None:
+                return False
+            boxes.append(tuple(map(int, m.groups())))
+        a, b = boxes
+        return a[0] < a[2] <= b[0] < b[2] and a[1] == b[1] and a[1] < min(a[3], b[3])
+
+    def check_wide_recent(dpi):
+        rotation = adb("shell", "settings", "get", "system", "user_rotation").strip()
+        automatic = adb("shell", "settings", "get", "system", "accelerometer_rotation").strip()
+        assert rotation in {"0", "1", "2", "3"} and automatic in {"0", "1"}, (
+            "Cannot reliably restore emulator rotation")
+        restore = ("free",) if automatic == "1" else ("lock", rotation)
+        try:
+            adb("shell", "wm", "user-rotation", "lock", "1")
+            wait_for(wide_recent_cards, "rotation retains Recent and shows two cards side by side")
+            capture_fixture_screen("recent-offline-landscape.png")
+            node = require_more()
+            minimum = (48 * dpi + 159) // 160
+            bounds = re.findall(r"\d+", node.get("bounds", "")) if node is not None else []
+            if len(bounds) != 4 or int(bounds[3]) - int(bounds[1]) < minimum:
+                screenshot = subprocess.check_output([*shell, "exec-out", "screencap", "-p"], timeout=20)
+                width, height = struct.unpack(">II", screenshot[16:24])
+                assert width > height, "Expected a landscape viewport before scrolling"
+                x = width * 3 // 5
+                adb("shell", "input", "swipe", str(x), str(height * 3 // 4),
+                    str(x), str(height // 2), "300")
+                wait_for(lambda: require_more() is not None, "landscape More is reachable by scrolling")
+            validate_more_bounds(require_more(), dpi)
+            tap(more)
+            wait_for(lambda: top_mobile() and seen("Save video") and seen("Watch on YouTube"),
+                     "landscape More opens the local menu")
+            capture_fixture_screen("recent-offline-landscape-menu.png")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            wait_for(lambda: top_mobile() and require_more() is not None and not seen("Watch on YouTube"),
+                     "landscape Back dismisses More without leaving Recent")
+        finally:
+            adb("shell", "wm", "user-rotation", *restore)
+        wait_for(lambda: require_more() is not None, "Recent card remains after restoring rotation")
+
     adb("shell", "am", "force-stop", PKG)
     exists = adb("shell", f"run-as {PKG} sh -c 'if test -f {prefs}; then echo present; else echo absent; fi'").strip()
     assert exists in {"present", "absent"}, "Cannot snapshot emulator library"
@@ -146,7 +199,10 @@ def watch_menu_offline():
     if exists == "present":
         before = capture()
     xml = ET.Element("map")
-    ET.SubElement(xml, "string", name="recent").text = json.dumps([{"id": record_id, "title": label, "meta": ""}])
+    ET.SubElement(xml, "string", name="recent").text = json.dumps([
+        {"id": record_id, "title": label, "meta": ""},
+        {"id": "M7lc1UVf-VE", "title": second_label, "meta": ""},
+    ])
     ET.SubElement(xml, "string", name="saved").text = "[]"
     try:
         transfer(ET.tostring(xml, encoding="utf-8", xml_declaration=True))
@@ -168,6 +224,7 @@ def watch_menu_offline():
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(lambda: top_mobile() and require_more() is not None and not seen("Watch on YouTube"),
                  "dismissing the menu stays in MobTube and leaves the local card")
+        check_wide_recent(int(dpi_rows[-1]))
         tap(more)
         wait_for(lambda: top_mobile() and seen("Save video"), "dismissal did not save the card")
         tap("Save video")
