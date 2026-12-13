@@ -53,14 +53,23 @@ def search(query):
     adb("shell", "input", "text", query.replace(" ", "%s"))
     tap("Submit search")
 
+def on_saved_page(nodes):
+    # The persistent Saved tab is clickable. Look for the screen title instead of UI copy.
+    return any(n.get("package") == PKG and n.get("text") == "Saved"
+               and n.get("clickable") == "false" for n in nodes)
+
 def stay_saved(seconds=25):
     # Hold the observation window past the app's 22-second Rx request timeout.
-    # A late response must not replace the saved library or show Search's Retry.
+    # Use one accessibility snapshot per sample, not two potentially different screens.
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         assert top_mobile(), "MobileActivity exited during cancelled-search watch"
-        assert seen("Long-press a video to save or remove it."), "Saved disappeared during cancelled-search watch"
-        assert not seen("Search couldn’t load", "Search results", "Try again"), "Prior request overwrote Saved"
+        nodes = dump()
+        assert on_saved_page(nodes), "Saved page heading disappeared during cancelled-search watch"
+        assert not any(n.get("package") == PKG and (
+            n.get("text") in ("Search couldn’t load", "Search results", "Try again")
+            or n.get("content-desc") in ("Search couldn’t load", "Search results", "Try again")
+        ) for n in nodes), "Prior request overwrote Saved"
         time.sleep(1)
     print("PASS: cancelled search did not overwrite Saved", flush=True)
 
@@ -207,7 +216,7 @@ try:
     wait_for(lambda: seen("Search couldn’t load"), "offline search fails with bounded, meaningful error")
     wait_for(lambda: seen("Try again"), "offline search offers Retry")
     tap("Saved")
-    wait_for(lambda: seen("Nothing saved yet") or seen("Long-press a video to save or remove it."), "Saved is accessible offline")
+    wait_for(lambda: on_saved_page(dump()), "Saved is accessible offline")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     # Home can switch to Trending while offline; require the screen heading,
     # not the persistent clickable Home tab or a vanished older caption.
@@ -216,6 +225,7 @@ try:
              "Back restores Home or its Trending fallback while offline")
     search(f"MobTubeCancelledProbe{int(time.time())}")
     tap("Saved")
+    wait_for(lambda: on_saved_page(dump()), "Saved replaces the cancelled search", seconds=10)
     stay_saved()
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     watch_menu_offline()

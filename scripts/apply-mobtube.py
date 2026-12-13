@@ -197,9 +197,42 @@ if "MobTubePlaybackQa" not in source:
         if (com.liskovsoft.smartyoutubetv2.tv.BuildConfig.DEBUG
                 && "stmobile".equals(com.liskovsoft.smartyoutubetv2.tv.BuildConfig.FLAVOR)) {
             android.util.Log.i("MobTubePlaybackQa", "STAGE PLAYER_BOUND");
+            final SimpleExoPlayer observedPlayer = mPlayer;
             mPlayer.addVideoListener(new com.google.android.exoplayer2.video.VideoListener() {
+                private boolean sampled;
+
+                private Object currentPeriodUid() {
+                    com.google.android.exoplayer2.Timeline timeline = observedPlayer.getCurrentTimeline();
+                    int period = observedPlayer.getCurrentPeriodIndex();
+                    return period >= 0 && period < timeline.getPeriodCount() ? timeline.getUidOfPeriod(period) : null;
+                }
+
                 @Override public void onRenderedFirstFrame() {
                     android.util.Log.i("MobTubePlaybackQa", "FIRST_FRAME");
+                    if (sampled || mPlayer != observedPlayer || !isResumed() || getView() == null
+                            || observedPlayer.isPlayingAd()) return;
+                    final Video renderedVideo = getVideo();
+                    final Object renderedPeriod = currentPeriodUid();
+                    if (renderedVideo == null || renderedPeriod == null) return;
+                    sampled = true;
+                    final long session = android.os.SystemClock.elapsedRealtimeNanos();
+                    final android.os.Handler observer = new android.os.Handler(observedPlayer.getApplicationLooper());
+                    observer.post(new Runnable() {
+                        private int seq;
+                        @Override public void run() {
+                            if (mPlayer != observedPlayer || !isResumed() || getView() == null
+                                    || getVideo() != renderedVideo || observedPlayer.isPlayingAd()
+                                    || !renderedPeriod.equals(currentPeriodUid())) return;
+                            long position = observedPlayer.getContentPosition();
+                            long duration = observedPlayer.getDuration();
+                            if (position < 0 || (duration >= 0 && position > duration)) return;
+                            android.util.Log.i("MobTubePlaybackQa", "CONTROL_SAMPLE session=" + session
+                                    + " seq=" + seq + " t=" + android.os.SystemClock.elapsedRealtime()
+                                    + " pos=" + position + " ready=" + (observedPlayer.getPlayWhenReady() ? 1 : 0)
+                                    + " playing=" + (observedPlayer.isPlaying() ? 1 : 0));
+                            if (++seq < 160) observer.postDelayed(this, 250);
+                        }
+                    });
                 }
             });
             mPlayer.addListener(new com.google.android.exoplayer2.Player.EventListener() {
