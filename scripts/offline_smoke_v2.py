@@ -244,6 +244,13 @@ def watch_menu_offline():
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for(top_mobile, "dismissal returns to MobTube on Saved")
 
+        tap("Home")
+        wait_for(lambda: seen("Home feed isn’t available"), "offline Home reaches its empty state")
+        wait_for(lambda: seen("View saved"), "Home offers the existing local Saved list")
+        tap("View saved")
+        wait_for(lambda: on_saved_page(dump()) and require_more() is not None,
+                 "Home shortcut opens the previously saved card without launching playback")
+
         # The same Save action must not replace an unreadable Saved value.
         adb("shell", "am", "force-stop", PKG)
         xml.find("./string[@name='saved']").text = "["

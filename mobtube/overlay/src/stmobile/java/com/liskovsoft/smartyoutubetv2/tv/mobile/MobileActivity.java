@@ -322,7 +322,10 @@ public final class MobileActivity extends Activity {
         if (!active.search) {
             // Home remains the selected destination when neither feed has videos to show.
             caption.setText("");
-            showMessage("Home feed isn’t available", "Search for a video or try again.", true);
+            boolean hasSaved = !localEntries("saved").isEmpty();
+            showMessage("Home feed isn’t available",
+                    hasSaved ? "You can still open your saved list." : "Search for a video or try again.",
+                    true, hasSaved);
         } else if (failed) {
             showMessage("Search couldn’t load", "Check your connection and try again.", true);
         } else {
@@ -359,14 +362,24 @@ public final class MobileActivity extends Activity {
     }
 
     private void showMessage(String heading, String detail, boolean retry) {
+        showMessage(heading, detail, retry, false);
+    }
+
+    private void showMessage(String heading, String detail, boolean retry, boolean savedShortcut) {
         LinearLayout panel = col();
         panel.setBackground(outline(SURFACE, 16));
         panel.setPadding(dp(16), dp(16), dp(16), dp(16));
         panel.addView(label(heading, 18, INK, true));
         TextView body = label(detail, 14, SUBTLE, false);
         body.setPadding(0, dp(7), 0, dp(10)); panel.addView(body);
+        if (savedShortcut) {
+            TextView saved = button("View saved", ACTIVE, ACCENT);
+            saved.setOnClickListener(v -> switchTo(Page.SAVED));
+            panel.addView(saved, new LinearLayout.LayoutParams(-1, -2));
+            saved.setMinHeight(dp(48));
+        }
         if (retry) {
-            TextView again = button("Try again", ACTIVE, ACCENT);
+            TextView again = button("Try again", savedShortcut ? SURFACE : ACTIVE, savedShortcut ? SUBTLE : ACCENT);
             again.setOnClickListener(v -> load(true));
             panel.addView(again, new LinearLayout.LayoutParams(dp(100), dp(48)));
         }
