@@ -204,3 +204,8 @@ Do not call player entry a successful playback. Keep the first stable APK separa
 
 - [Run 49118806787](https://github.com/SelfBot2004/MobTube/actions/runs/49118806787) passed the full offline suite: two Recently opened cards stayed side by side through rotation, the More dialog opened and dismissed in-app, and portrait returned to the same list. Both screenshots were reviewed. The menu styling and left navigation read well, but the initial thumbnail row pushed More off-screen and required a scroll. Live lookup still did not return; the APK remains withheld.
 - Candidate `c3cc9c4` caps thumbnails on short, wide phone windows while preserving portrait and taller layouts. Updated the compact landscape test to require the first card's 48 dp More target without scrolling. Java/Python syntax passed; Android screenshot, touch-target and live playback results pending. No approval yet for the optional official player.
+
+### December 13, 15:00 UK: compact landscape verified
+
+- [Run 49122067721](https://github.com/SelfBot2004/MobTube/actions/runs/49122067721) passed the offline suite. The screenshots show both cards and their More actions on the first screen. The test tapped the first More at its full accessible size, dismissed the menu with Back and restored portrait without leaving Recently opened. The live lookup still did not return; no APK shared.
+- Candidate `e12dcde` adds a direct View saved action only on an unavailable Home feed when the local list is nonempty. The test uses the card actually saved earlier in the same offline session, and requires navigation to Saved without launching playback. Host syntax passes; Android results pending. No approval yet for the optional official player.
