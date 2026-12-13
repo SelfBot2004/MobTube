@@ -30,7 +30,7 @@ def activity_is_resumed(output, component):
                any(re.search(r"(?:^|\s)" + re.escape(package + "/" + c) + r"(?=\s|[}]|$)", line)
                    for c in variants) for line in output.splitlines())
 
-def window_focus_class(output, app_uid=None):
+def window_focus_class(output, app_uid=None, windows=""):
     """Return a fixed class; never persist a WindowManager title."""
     # Android 14 DisplayContent puts mCurrentFocus under each Display block.
     display_ids = list(re.finditer(r"^[ \t]*Display: mDisplayId=(\d+)\b[^\n]*$", output, re.MULTILINE))
@@ -62,16 +62,16 @@ def window_focus_class(output, app_uid=None):
         return "SYSTEM_UI"
     if label == PKG or label.startswith(PKG + "/"):
         return "OTHER_MOBTUBE_WINDOW"
-    # The complete Android 14 WM dump includes both focus and per-window owner UID.
+    # Query display focus and per-window owner separately; the default dump can omit Display headers.
     # Join the exact Window record; never persist its identifier, title, or UID.
-    headers = list(re.finditer(r"^[ \t]*Window #\d+ (Window\{[^\n]+\}):[ \t]*$", output, re.MULTILINE))
+    headers = list(re.finditer(r"^[ \t]*Window #\d+ (Window\{[^\n]+\}):[ \t]*$", windows, re.MULTILINE))
     owners = []
     if app_uid is not None:
         for i, header in enumerate(headers):
             if header.group(1) != record:
                 continue
-            end = headers[i + 1].start() if i + 1 < len(headers) else len(output)
-            owners.append(re.findall(r"^[ \t]*mOwnerUid=(\d+)\b", output[header.end():end], re.MULTILINE))
+            end = headers[i + 1].start() if i + 1 < len(headers) else len(windows)
+            owners.append(re.findall(r"^[ \t]*mOwnerUid=(\d+)\b", windows[header.end():end], re.MULTILINE))
     if len(owners) == 1 and len(owners[0]) == 1:
         return "OTHER_MOBTUBE_UID" if int(owners[0][0]) == app_uid else "OTHER_NON_MOBTUBE_UID"
     return "OTHER_WINDOW"
@@ -116,14 +116,19 @@ def main():
     app_uid = None
 
     def current_window_focus():
+        cmd = ["adb", "-s", a.serial, "shell", "dumpsys", "window"]
         try:
-            out = subprocess.check_output(
-                ["adb", "-s", a.serial, "shell", "dumpsys", "window"],
-                text=True, timeout=3, stderr=subprocess.DEVNULL,
-            )
+            displays = subprocess.check_output([*cmd, "displays"], text=True, timeout=3, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return "UNAVAILABLE"
-        return window_focus_class(out, app_uid)
+        label = window_focus_class(displays)
+        if label != "OTHER_WINDOW" or app_uid is None:
+            return label
+        try:
+            windows = subprocess.check_output([*cmd, "windows"], text=True, timeout=2, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            return label
+        return window_focus_class(displays, app_uid, windows)
 
     def snapshot():
         adb("shell", "uiautomator", "dump", REMOTE)
