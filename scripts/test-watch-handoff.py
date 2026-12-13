@@ -1,5 +1,6 @@
 """Host checks of the optional watch handoff; Android OS routing still needs smoke."""
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from xml.etree import ElementTree
@@ -22,7 +23,9 @@ assert menu.index("openOfficialWatch(video.videoId)") < menu.index('remember("sa
 assert 'card.setOnClickListener(v -> play(video));' in card
 assert 'more.setOnClickListener(v -> showVideoOptions(video, name));' in card
 assert 'more.setContentDescription("More options for " + name)' in card
-assert 'new LinearLayout.LayoutParams(dp(72), dp(48))' in card
+# This source check is only a starting size guard. CI separately measures the visible bounds.
+more_size = re.search(r"LinearLayout\.LayoutParams moreLp = new LinearLayout\.LayoutParams\(dp\((\d+)\), dp\((\d+)\)\);", card)
+assert more_size is not None and min(map(int, more_size.groups())) >= 48, "More must request at least 48dp on both axes"
 
 # The old SmartTube VIEW receiver is replaced, not merely hidden from launch.
 android = "{http://schemas.android.com/apk/res/android}"
@@ -137,4 +140,4 @@ with tempfile.TemporaryDirectory() as directory:
     source.write_text(watch_link[imports_at:class_at] +
                       stub.replace("__METHOD__", activity[start:end]) + watch_link[class_at:])
     subprocess.run(["java", str(source)], check=True, timeout=25)
-print("PASS: opt-in wiring, default card action, accessible 48dp target, no MobTube VIEW receiver")
+print("PASS: opt-in wiring, default card action, minimum requested More size, no MobTube VIEW receiver")
