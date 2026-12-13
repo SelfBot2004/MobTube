@@ -22,7 +22,7 @@ public final class HomeActivity extends Activity {
     private static final int MUTED = Color.rgb(200, 191, 203);
     private static final int ACCENT = Color.rgb(255, 145, 127);
     private static final String PIN = "demo_saved";
-    private enum Screen { HOME, SAVED, DEMO }
+    private enum Screen { HOME, SAVED, DEMO, CONFIRM_REMOVE }
     private SharedPreferences prefs;
     private Screen screen = Screen.HOME;
     private Screen demoOrigin = Screen.HOME;
@@ -41,6 +41,7 @@ public final class HomeActivity extends Activity {
             demoOrigin = Screen.values()[state.getInt("demoOrigin")];
             lastFocus = state.getInt("focus");
         }
+        if (screen == Screen.CONFIRM_REMOVE && !saved) screen = Screen.DEMO;
         show(lastFocus);
     }
 
@@ -88,8 +89,14 @@ public final class HomeActivity extends Activity {
             case DEMO:
                 text("Offline demo item", 32, TEXT, true);
                 text("This sample checks remote navigation and the local library. It does not play video.", 19, MUTED, false);
-                control(301, saved ? "Remove demo from Saved" : "Save demo", this::toggleSaved);
+                control(301, saved ? "Remove demo from Saved" : "Save demo", this::editSaved);
                 control(302, "Back", this::returnFromDemo);
+                break;
+            case CONFIRM_REMOVE:
+                text("Remove saved demo?", 32, TEXT, true);
+                text("This removes the demo from Saved on this TV. It can be added again from Home.", 19, MUTED, false);
+                control(401, "Keep saved", this::keepSaved);
+                control(402, "Remove demo", () -> persistSaved(false));
                 break;
         }
         View requested = focusId == 0 ? null : body.findViewById(focusId);
@@ -102,12 +109,28 @@ public final class HomeActivity extends Activity {
         show(0);
     }
 
-    private void toggleSaved() {
-        if (!prefs.edit().putBoolean(PIN, !saved).commit()) {
-            text("Could not save the change on this device.", 18, ACCENT, false);
+    private void editSaved() {
+        if (!saved) {
+            persistSaved(true);
+        } else {
+            screen = Screen.CONFIRM_REMOVE;
+            show(401);
+        }
+    }
+
+    private void keepSaved() {
+        screen = Screen.DEMO;
+        show(301);
+    }
+
+    private void persistSaved(boolean desired) {
+        if (!prefs.edit().putBoolean(PIN, desired).commit()) {
+            android.widget.Toast.makeText(this, "Could not save the change on this device.",
+                    android.widget.Toast.LENGTH_LONG).show();
             return;
         }
-        saved = !saved;
+        saved = desired;
+        screen = Screen.DEMO;
         show(301);
     }
 
@@ -117,7 +140,8 @@ public final class HomeActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (screen == Screen.DEMO) returnFromDemo();
+        if (screen == Screen.CONFIRM_REMOVE) keepSaved();
+        else if (screen == Screen.DEMO) returnFromDemo();
         else if (screen == Screen.SAVED) { screen = Screen.HOME; show(102); }
         else super.onBackPressed();
     }
