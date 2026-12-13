@@ -21,6 +21,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            tv/home/build.gradle
+            tv/home/settings.gradle
       - name: Build offline Android TV debug APK
         shell: bash
         run: |
@@ -28,7 +32,7 @@ jobs:
           printf '%s  %s\n' 'd725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab' "$RUNNER_TEMP/gradle-8.9-bin.zip" | sha256sum --check --strict
           unzip -q "$RUNNER_TEMP/gradle-8.9-bin.zip" -d "$RUNNER_TEMP"
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
-          "$RUNNER_TEMP/gradle-8.9/bin/gradle" --project-dir tv/home --no-daemon assembleDebug
+          "$RUNNER_TEMP/gradle-8.9/bin/gradle" --project-dir tv/home --no-daemon --max-workers=2 assembleDebug
       - name: Enable emulator acceleration
         shell: bash
         run: |

@@ -1,8 +1,12 @@
 pluginManagement {
-    repositories { google(); mavenCentral(); gradlePluginPortal() }
+    repositories {
+        google()
+        // Maven Central's documented HTTPS endpoint. No third-party mirror.
+        maven { url = uri('https://repo1.maven.org/maven2') }
+    }
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories { google(); mavenCentral() }
+    repositories { google(); maven { url = uri('https://repo1.maven.org/maven2') } }
 }
 rootProject.name = 'ModTubeHomeTV'
