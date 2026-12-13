@@ -403,7 +403,7 @@ public final class MobileActivity extends Activity {
                 super.onMeasure(w, MeasureSpec.makeMeasureSpec(width * 9 / 16, MeasureSpec.EXACTLY));
             }
         };
-        thumbnail.setBackgroundColor(0xFF292C39);
+        thumbnail.setBackgroundResource(com.liskovsoft.smartyoutubetv2.tv.R.drawable.mobtube_thumbnail_placeholder);
         thumbnail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
         card.addView(thumbnail, new LinearLayout.LayoutParams(-1, -2));

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape><solid android:color="#292C39" /></shape>
+    </item>
+    <item
+        android:width="42dp"
+        android:height="42dp"
+        android:gravity="center"
+        android:drawable="@drawable/mobtube_thumbnail_empty_mark" />
+</layer-list>
