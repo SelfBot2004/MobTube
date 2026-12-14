@@ -155,9 +155,14 @@ public final class HomeActivity extends Activity {
             return;
         }
         saved = desired;
+        if (desired && demoOrigin == Screen.SAVED) {
+            // The empty-library shortcut was opened to save; return to the updated list.
+            openSaved(false);
+            return;
+        }
         screen = Screen.DEMO;
         // A second OK after saving should open the library, not start removing the item.
-        show(desired && demoOrigin == Screen.HOME ? 303 : 301);
+        show(desired ? 303 : 301);
     }
 
     private void returnFromDemo() {
